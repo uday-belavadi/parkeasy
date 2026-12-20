@@ -38,3 +38,34 @@ nav{display:flex;gap:8px;flex-wrap:wrap}nav button.active{background:#2563eb;bor
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#14532d;color:#dcfce7;padding:13px 20px;border-radius:12px;z-index:30;box-shadow:0 12px 40px #0009;max-width:92vw;text-align:center}
 footer{text-align:center;color:#64748b;padding:28px 5vw;border-top:1px solid #1e2c47}
 @media(max-width:640px){.searchbar{flex-direction:column}header{justify-content:center}}
+/* --- complex upgrade --- */
+.searchwrap{position:relative;max-width:760px}.suggestions{position:absolute;top:100%;left:0;right:120px;background:#111d33;border:1px solid #2b3a55;border-radius:12px;z-index:6;overflow:hidden}
+.suggestions button{display:block;width:100%;text-align:left;border:none;border-radius:0;background:none;padding:11px 14px}.suggestions button:hover{background:#1a2a47}
+.vehicles{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}.chip{border-radius:999px}.chip.active{background:#2563eb;color:#fff;border-color:#2563eb}
+.filters select{padding:8px 10px}.fav{background:none;border:none;font-size:20px;padding:2px 6px}
+.mapwrap{padding:6px 5vw 0}.citymap{position:relative;height:420px;border-radius:20px;overflow:hidden;border:1px solid #22345a;background:radial-gradient(600px 300px at 50% 45%,#16305c,#0d1830 70%),#0d1830}
+.road{position:absolute;background:rgba(148,163,184,.16)}.road.h{left:0;right:0;height:14px}.road.v{top:0;bottom:0;width:14px}
+.maplabel{position:absolute;color:#64748b;font-size:11px;letter-spacing:2px;font-weight:700}
+.you{position:absolute;transform:translate(-50%,-100%);font-size:22px;z-index:2}
+.pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#14532d;border:2px solid #22c55e;font-size:18px;line-height:1;padding:0;z-index:3}
+.pin small{font-size:11px;font-weight:800;color:#bbf7d0}.pin.full{background:#450a0a;border-color:#ef4444}.pin.full small{color:#fecaca}
+.pin:hover{transform:translate(-50%,-50%) scale(1.12)}.mapnote{text-align:center}
+.dyn{display:block;color:#94a3b8;margin-top:2px}.badge.blue{background:#172554;color:#93c5fd}
+.quote{background:#0f1a2e;border:1px solid #22345a;border-radius:14px;padding:16px;margin:14px 0;display:grid;gap:8px}
+.quote>div{display:flex;justify-content:space-between;gap:14px}.quote .total{border-top:1px solid #22345a;padding-top:10px;font-size:17px}
+.passmodal{text-align:center;max-width:440px}.qr{display:grid;grid-template-columns:repeat(21,1fr);width:230px;height:230px;margin:18px auto;background:#fff;padding:12px;border-radius:14px}
+.qr span{background:#fff}.qr span.on{background:#0b1220}.passcode{font-size:26px;font-weight:900;letter-spacing:3px;margin:4px}
+.unread{border-color:#2563eb}.page.wide{max-width:1120px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin:18px 0}
+.chartcard{background:#111d33;border:1px solid #22345a;border-radius:16px;padding:18px}
+.barrow{display:flex;align-items:center;gap:10px;margin:7px 0}.barrow span{width:92px;color:#b6c4da;font-size:13px;text-align:right}
+.bar{flex:1;height:12px;background:#1a2a47;border-radius:99px;overflow:hidden}.bar div{height:100%;background:linear-gradient(90deg,#2563eb,#22c55e)}
+.bar.gold div{background:linear-gradient(90deg,#b45309,#f59e0b)}.barrow b{width:52px;font-size:13px}
+.hourchart{display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:10px}
+.hourbar{flex:1;display:grid;justify-items:center;align-content:end;gap:3px}.hourbar div{width:100%;background:#2563eb;border-radius:4px 4px 0 0;min-height:4px}
+.hourbar small{color:#64748b;font-size:9px}
+.slotgrid{display:grid;gap:6px;margin:16px 0}.slotcell{padding:9px 2px;font-size:11px;border-radius:8px;background:#052e1b;border-color:#166534;color:#86efac}
+.slotcell.taken{background:#450a0a;border-color:#7f1d1d;color:#fca5a5}.slotcell.blocked{background:#111827;border-color:#374151;color:#9ca3af}
+.occ.light{background:rgba(255,255,255,.25);margin-top:14px}.occ.light div{background:#fff}
+.breakdown{max-width:420px;margin:10px 0}.review .link{margin-left:12px}
+@media(max-width:640px){.citymap{height:340px}.pin{width:44px;height:44px}.suggestions{right:0}}

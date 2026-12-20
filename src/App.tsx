@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd, SlotPriority, SLOT_PRIORITIES, slotLayout, recommendSlot, slotMatchesPriority, slotPriorityLabel, applySlotEdit, nextSlotIndex, slotIdFor, SiteSettings, defaultSettings, ParkingSlot, MonthlyPass, ZONES, directionsUrl, availabilityAt, monthlyPassQuote, passValidUntil, normalizePlate, validPlate, addSavedPlate, ownerStats, spotGradient, Lang, LANGS, t as tr, Recurrence, RECURRENCES, recurringDates, tomorrow, EV_KWH_OPTIONS, evChargingQuote, ADD_ON_PRICES, addOnQuote, addOnLabel, priceComparison, cheapestNearby, supportReply, SUPPORT_TOPICS, ChatMessage, SupportTicket, SupportTopicId, TicketPriority, TicketStatus, HELP_TOPICS, TICKET_STATUSES, validateTicket, createSupportTicket, updateTicketStatus, visibleTickets, searchFaqs, REFERRAL_POINTS, referralCodeFor, applyReferral } from './logic'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd, SlotPriority, SLOT_PRIORITIES, slotLayout, recommendSlot, slotMatchesPriority, slotPriorityLabel, applySlotEdit, nextSlotIndex, slotIdFor, SiteSettings, defaultSettings, ParkingSlot, MonthlyPass, ZONES, directionsUrl, availabilityAt, monthlyPassQuote, passValidUntil, normalizePlate, validPlate, addSavedPlate, ownerStats, spotGradient, Lang, LANGS, t as tr, Recurrence, RECURRENCES, recurringDates, tomorrow, EV_KWH_OPTIONS, evChargingQuote, ADD_ON_PRICES, addOnQuote, addOnLabel, priceComparison, cheapestNearby, supportReply, SUPPORT_TOPICS, ChatMessage, SupportTicket, SupportTopicId, TicketPriority, TicketStatus, HELP_TOPICS, TICKET_STATUSES, validateTicket, createSupportTicket, updateTicketStatus, visibleTickets, searchFaqs, REFERRAL_POINTS, referralCodeFor, applyReferral, localDateString } from './logic'
 
 function load<T>(key: string, fallback: T): T {
-  try { const v = localStorage.getItem('parkeasy:' + key); return v ? JSON.parse(v) : fallback } catch { return fallback }
+  try { const v = localStorage.getItem('parkeasy:' + key); if (!v) return fallback
+    const parsed = JSON.parse(v)
+    // Corrupt / wrong-shaped saved data must not crash the app.
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback
+    if (fallback && typeof fallback === 'object' && !Array.isArray(fallback) &&
+        (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))) return fallback
+    if (typeof fallback === 'number' && !Number.isFinite(parsed)) return fallback
+    if (typeof fallback === 'string' && typeof parsed !== 'string') return fallback
+    if (typeof fallback === 'boolean' && typeof parsed !== 'boolean') return fallback
+    return parsed } catch { return fallback }
 }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => localDateString()
 const AMENITIES = ['EV charging', 'Valet', 'CCTV', '24x7', 'Security', 'Car wash', 'Shuttle']
 type View = 'home' | 'dashboard' | 'bookings' | 'wallet' | 'payments' | 'admin' | 'alerts' | 'owner' | 'support'
 
@@ -56,7 +65,7 @@ export default function App() {
   const [reviewRating, setReviewRating] = useState(5); const [reviewText, setReviewText] = useState('')
   const [topup, setTopup] = useState(200); const [bookingTab, setBookingTab] = useState<'upcoming' | 'past' | 'cancelled'>('upcoming')
   const [adminSpot, setAdminSpot] = useState('s1'); const [slotCols, setSlotCols] = useState(10)
-  const [users, setUsers] = useState<User[]>(() => load('users', seedUsers))
+  const [users, setUsers] = useState<User[]>(() => { const saved = load<User[]>('users', seedUsers); const valid = saved.filter(u => u && u.id && u.email && u.passwordHash); return [...seedUsers.filter(seed => !valid.some(u => u.id === seed.id)), ...valid] })
   const [sessionId, setSessionId] = useState<string>(() => load('session', ''))
   const [payments, setPayments] = useState<Payment[]>(() => load('payments', []))
   const [showAuth, setShowAuth] = useState(false); const [authMode, setAuthMode] = useState<'login'|'signup'>('login')
@@ -66,6 +75,7 @@ export default function App() {
   const [payForm, setPayForm] = useState({ upi:'uday@okhdfc', card:'4242 4242 4242 4242', expiry:'12/28', cvv:'123', name:'Uday Belavadi' })
   const [otpStep, setOtpStep] = useState(false); const [otpInput, setOtpInput] = useState(''); const [otpCode, setOtpCode] = useState('')
   const [invoice, setInvoice] = useState<Payment | null>(null)
+  const payingRef = useRef(false)
   const [extendFor, setExtendFor] = useState<Booking | null>(null); const [extendHours, setExtendHours] = useState<number>(1)
   const [dashTab, setDashTab] = useState<'overview'|'bookings'|'favourites'|'alerts'|'profile'>('overview')
   const [adminTab, setAdminTab] = useState<'overview'|'locations'|'bookings'|'users'|'payments'|'settings'>('overview')
@@ -112,6 +122,9 @@ export default function App() {
   useEffect(() => { if (currentUser) { setWallet(currentUser.wallet); setPoints(currentUser.points); setFavourites(currentUser.favourites); setVehicle(currentUser.vehicle); setProfile({name:currentUser.name, phone:currentUser.phone, vehicle:currentUser.vehicle}) } }, [sessionId]) // eslint-disable-line
   useEffect(() => { if (sessionId) setUsers(us => us.map(u => u.id===sessionId ? {...u, wallet, points, favourites} : u)) }, [wallet, points, favourites]) // eslint-disable-line
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t) }, [toast])
+  useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return
+      setSelected(null); setPass(null); setShowAuth(false); setCheckout(null); setInvoice(null); setExtendFor(null); setShowSupport(false) }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [])
 
   const results = useMemo(() => searchSpots(spots, q, maxPrice, onlyAvail, sort,
     { type: typeF, zone: zoneF, amenity: amenityF, vehicle: vehicleF, minRating, favouritesOnly: favOnly, favourites })
@@ -120,7 +133,8 @@ export default function App() {
   const stats = useMemo(() => analytics(spots, bookings), [spots, bookings])
   const sug = useMemo(() => suggestions(spots, q), [spots, q])
   const tier = loyaltyTier(points)
-  const unread = notices.filter(n => !n.read).length
+  const myNotices = notices.filter(n => !n.userId || n.userId === currentUser?.id)
+  const unread = myNotices.filter(n => !n.read).length
   const spotReviews = selected ? reviews.filter(r => r.spotId === selected.id) : []
   const slotOptions = useMemo(() => selected ? slotLayout(selected, vehicleType, bookings, { date, startHour, hours }) : [],
     [selected, vehicleType, bookings, date, startHour, hours])
@@ -136,7 +150,7 @@ export default function App() {
   const comparison = selected ? cheapestNearby(spots, vehicleType, startHour, selected.id) : null
 
   function notify(icon: string, title: string, body: string) {
-    setNotices(ns => [{ id: uid(), icon, title, body, date: today(), read: false }, ...ns])
+    setNotices(ns => [{ id: uid(), icon, title, body, date: today(), read: false, userId: currentUser?.id }, ...ns])
   }
   function toggleFav(id: string, name: string) {
     const on = favourites.includes(id)
@@ -173,7 +187,7 @@ export default function App() {
       setToast('❌ Enter name, valid email, 10-digit phone, password 6+ chars'); return }
     if (users.some(u => u.email.toLowerCase() === authForm.email.trim().toLowerCase())) { setToast('❌ Account already exists, login instead'); return }
     const u: User = { id: uid(), name: authForm.name.trim(), email: authForm.email.trim(), phone: authForm.phone,
-      vehicle: 'KA 25 MN 1234', vehicles: ['KA 25 MN 1234'], passwordHash: hashPassword(authForm.password), role: authForm.role,
+      vehicle: 'KA 25 MN 1234', vehicles: ['KA 25 MN 1234'], passwordHash: hashPassword(authForm.password), role: authForm.role === 'owner' ? 'owner' : 'user',
       active: true, wallet: 500, points: 100, favourites: [], createdAt: today() }
     let allUsers = [...users, u]; let finalUser = u
     if (authForm.referral.trim()) {
@@ -194,8 +208,8 @@ export default function App() {
   function askSupport(text: string) {
     const q = text.trim(); if (!q) return
     const reply = supportReply(q, { bookings, spots, userId: currentUser?.id })
-    setChat(c => [...c, { id: uid(), from:'user', text: q, date: today() },
-      { id: uid(), from:'bot', text: reply, date: today() }])
+    setChat(c => [...c, { id: uid(), from:'user', text: q, date: today(), userId: currentUser?.id },
+      { id: uid(), from:'bot', text: reply, date: today(), userId: currentUser?.id }])
     setSupportInput(''); setShowSupport(true)
   }
   function submitTicket() {
@@ -229,6 +243,8 @@ export default function App() {
     if (vehicleAvailable(selected, vehicleType) <= 0) { setToast(`❌ ${vehicleType} slots full at ${selected.name} — try another vehicle type`); return }
     if (!vehicle.trim()) { setToast('❌ Enter vehicle number'); return }
     if (!validPlate(vehicle)) { setToast('❌ Enter valid vehicle plate like KA 25 MN 1234'); return }
+    if (date < today()) { setToast('❌ Choose today or a future date'); return }
+    if (bookingMode === 'hourly' && date === today() && startHour < new Date().getHours()) { setToast('❌ Start time has already passed — choose a later hour'); return }
     if (bookingMode === 'monthly') {
       const mq = monthlyPassQuote(selected, vehicleType)
       setPayMethod(wallet >= mq.amount ? 'Wallet' : 'UPI'); setOtpStep(false); setOtpInput('')
@@ -240,6 +256,7 @@ export default function App() {
   }
   function validatePayment(): boolean {
     if (!checkout || !currentUser) return false
+    if (checkout.kind === 'topup' && payMethod === 'Wallet') { setToast('❌ Wallet top-up must be paid by UPI or Card'); return false }
     if (payMethod === 'Wallet' && wallet < checkout.amount) { setToast('❌ Insufficient wallet — choose UPI/Card or top up'); return false }
     if (payMethod === 'UPI' && !validUpi(payForm.upi)) { setToast('❌ Enter valid UPI id like name@okhdfc'); return false }
     if (payMethod === 'Card' && !validCard(payForm.card, payForm.expiry, payForm.cvv)) { setToast('❌ Invalid card / expiry / CVV (demo card 4242…)'); return false }
@@ -252,7 +269,14 @@ export default function App() {
     setToast(`📩 Demo OTP sent: ${code}`)
   }
   function finalizePayment() {
+    if (!checkout || !currentUser || payingRef.current) return
+    payingRef.current = true
+    try { finalizePaymentOnce() } finally { payingRef.current = false }
+  }
+  function finalizePaymentOnce() {
     if (!checkout || !currentUser) return
+    if (!validatePayment()) return
+    if (settings.maintenance && checkout.kind !== 'topup') { setToast(`🛠️ ${settings.maintenanceMessage}`); return }
     if (payMethod !== 'Wallet' && otpInput !== otpCode) { setToast('❌ Wrong OTP'); return }
     const pid = uid(), inv = invoiceIdFor(pid)
     const detail = payMethod === 'UPI' ? payForm.upi : payMethod === 'Card' ? maskCard(payForm.card) : 'ParkEasy wallet'
@@ -271,7 +295,10 @@ export default function App() {
       const liveSpot = spots.find(x => x.id === selected.id) || selected
       const liveSlot = slotLayout(liveSpot, vehicleType, bookings, { date, startHour, hours })
         .find(x => x.id === chosenSlot?.id)
-      if (!liveSlot || liveSlot.status !== 'free') {
+      const slotFreeAllDates = seriesDates.every(d =>
+        slotLayout(liveSpot, vehicleType, bookings, { date: d, startHour, hours })
+          .find(x => x.id === chosenSlot?.id)?.status === 'free')
+      if (!liveSlot || liveSlot.status !== 'free' || !slotFreeAllDates) {
         setToast('❌ That slot was just taken — please pick another slot'); setCheckout(null); setOtpStep(false); return }
       const seriesId = seriesDates.length > 1 ? 'SER-' + uid().toUpperCase() : undefined
       const made: Booking[] = seriesDates.map((d, i) => {
@@ -312,26 +339,38 @@ export default function App() {
       bookingCodeMade = b.code
     }
     const pay: Payment = { id: pid, invoiceId: inv, userId: currentUser.id, userName: currentUser.name,
-      label: checkout.label, amount: checkout.amount, method: payMethod, detail, status:'success', date: today(), bookingCode: bookingCodeMade }
+      label: checkout.label, amount: checkout.amount, method: payMethod, detail, status:'success', date: today(), bookingCode: bookingCodeMade, kind: checkout.kind }
     setPayments([pay, ...payments])
     setTxns([{ id: uid(), label: `${checkout.label} · ${payMethod} · ${inv}`, amount: checkout.kind==='topup' ? checkout.amount : -checkout.amount, date: today(), userId: currentUser.id, method: payMethod, status:'success', invoiceId: inv }, ...txns])
     setCheckout(null); setOtpStep(false); setInvoice(pay); setToast(`✅ Payment successful · ${inv}`)
   }
   function refundPayment(pay: Payment) {
+    if (pay.status !== 'success') { setToast('❌ This payment has already been refunded'); return }
+    if (pay.kind === 'topup' || pay.label === 'Wallet top-up') { setToast('❌ Wallet top-ups cannot be refunded to wallet'); return }
     setPayments(payments.map(x => x.id === pay.id ? { ...x, status:'refunded' } : x))
+    if (pay.bookingCode && pay.kind !== 'extend') {
+      const linked = bookings.find(b => b.code === pay.bookingCode && b.status === 'confirmed')
+      if (linked) {
+        setBookings(bookings.map(b => b.id === linked.id ? { ...b, status:'cancelled' } : b))
+        setSpots(spots.map(sp => sp.id === linked.spotId ? updateVehicleSlots(sp, linked.vehicleType, { booked: vehicleSlots(sp, linked.vehicleType).booked - 1 }) : sp))
+      }
+      setPasses(passes.map(x => x.code === pay.bookingCode ? { ...x, status:'cancelled' } : x))
+    }
     if (currentUser && pay.userId === currentUser.id) setWallet(wallet + pay.amount)
     else setUsers(us => us.map(u => u.id === pay.userId ? { ...u, wallet: u.wallet + pay.amount } : u))
     setTxns([{ id: uid(), label: `Refund ${pay.invoiceId} · ${pay.label}`, amount: pay.amount, date: today(), userId: pay.userId, method: pay.method, status:'refunded', invoiceId: pay.invoiceId }, ...txns])
     setToast(`↩️ Refunded ${inr(pay.amount)} to wallet`)
   }
   function cancel(b: Booking) {
+    if (b.status !== 'confirmed') { setToast('❌ Only confirmed bookings can be cancelled'); return }
     const hrsBefore = (new Date(`${b.date}T${String(b.startHour).padStart(2, '0')}:00:00`).getTime() - Date.now()) / 36e5
     const refund = refundFor(b.amount, hrsBefore)
     setBookings(bookings.map(x => x.id === b.id ? { ...x, status: 'cancelled' } : x))
-    setWallet(wallet + refund); setPoints(Math.max(0, points - b.pointsEarned))
-    setTxns([{ id: uid(), label: `Refund ${b.code} · ${b.spotName}`, amount: refund, date: today() }, ...txns])
+    if (!b.userId || b.userId === currentUser?.id) { setWallet(wallet + refund); setPoints(Math.max(0, points - b.pointsEarned)) }
+    else setUsers(us => us.map(u => u.id === b.userId ? { ...u, wallet: u.wallet + refund, points: Math.max(0, u.points - b.pointsEarned) } : u))
+    setTxns([{ id: uid(), label: `Refund ${b.code} · ${b.spotName}`, amount: refund, date: today(), userId: b.userId, status: refund >= b.amount ? 'refunded' : 'pending' }, ...txns])
     setSpots(spots.map(s => s.id === b.spotId ? updateVehicleSlots(s, b.vehicleType, { booked: vehicleSlots(s, b.vehicleType).booked - 1 }) : s))
-    if (b.paymentId) setPayments(payments.map(x=>x.id===b.paymentId?{...x,status:'refunded'}:x))
+    if (b.paymentId && refund > 0) setPayments(payments.map(x=>x.id===b.paymentId?{...x,status: refund >= b.amount ? 'refunded' : 'partially-refunded'}:x))
     notify('↩️', 'Booking cancelled', `${b.spotName} refunded ${inr(refund)} to wallet.`)
     setToast(`✅ Cancelled. Refund ${inr(refund)} to wallet.`)
   }
@@ -353,7 +392,8 @@ export default function App() {
   const endLabel = (b: Booking) => bookingEnd(b).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' })
   function addReview() {
     if (!selected || !reviewText.trim()) { setToast('Write a short review first'); return }
-    setReviews([{ id: uid(), spotId: selected.id, author: 'You', rating: reviewRating, text: reviewText, date: today(), helpful: 0 }, ...reviews])
+    if (reviews.some(r => r.spotId === selected.id && r.author === currentUser?.name)) { setToast('⭐ You already reviewed this location'); return }
+    setReviews([{ id: uid(), spotId: selected.id, author: currentUser?.name || 'You', rating: reviewRating, text: reviewText.trim().slice(0, 500), date: today(), helpful: 0 }, ...reviews])
     setSpots(spots.map(s => s.id === selected.id
       ? { ...s, reviews: s.reviews + 1, rating: Math.round(((s.rating * s.reviews + reviewRating) / (s.reviews + 1)) * 10) / 10 } : s))
     setPoints(points + 20); setReviewText(''); setToast('⭐ Review posted. +20 loyalty points!')
@@ -457,9 +497,10 @@ export default function App() {
   function resetDemo() {
     localStorage.clear(); setSpots(seedSpots); setBookings([]); setReviews(seedReviews); setWallet(500); setPoints(100)
     setFavourites([]); setNotices(seedNotices); setHelped([])
-    setTxns([{ id: 't0', label: 'Welcome bonus', amount: 500, date: today() }]); setUsers(seedUsers); setPayments([]); setPasses([]); setSessionId(''); setToast('Demo data reset')
+    setTxns([{ id: 't0', label: 'Welcome bonus', amount: 500, date: today() }]); setUsers(seedUsers); setPayments([]); setPasses([])
+    setTickets([]); setChat([]); setSettings(defaultSettings()); setSelected(null); setCheckout(null); setView('home'); setSessionId(''); setToast('Demo data reset')
   }
-  const myBookings = isAdmin ? bookings : bookings.filter(b => !currentUser || b.userId === currentUser.id || !b.userId)
+  const myBookings = isAdmin ? bookings : bookings.filter(b => currentUser && b.userId === currentUser.id)
   const shownBookings = myBookings.filter(b => bookingTab === 'cancelled' ? b.status === 'cancelled'
     : bookingTab === 'past' ? b.status === 'completed' || (b.status === 'confirmed' && b.date < today())
     : b.status === 'confirmed' && b.date >= today())
@@ -484,7 +525,7 @@ export default function App() {
           <label>Password<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="••••••••" autoComplete={authMode==='login' ? 'current-password' : 'new-password'} /></label>
           {authMode==='signup' && <label>Referral code (optional, both earn {REFERRAL_POINTS} pts)<input value={authForm.referral} onChange={e=>setAuthForm({...authForm,referral:e.target.value})} placeholder="PE-UDAY-XXXX" /></label>}
           {authMode==='signup' && <label>Account type<select value={authForm.role} onChange={e=>setAuthForm({...authForm,role:e.target.value as Role})}>
-            <option value="user">User</option><option value="owner">Parking owner</option><option value="admin">Admin (demo)</option></select></label>}
+            <option value="user">User</option><option value="owner">Parking owner</option></select></label>}
         </div>
         <button type="submit" className="primary big">{authMode==='login'?'Login':'Create account & get ₹500 bonus'}</button>
         </form>
@@ -508,7 +549,7 @@ export default function App() {
         <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
       </nav>
     </header>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
     <main className="authgate">
       <section className="authhero">
         <div className="eyebrow">Hubli–Dharwad smart parking</div>
@@ -565,7 +606,7 @@ export default function App() {
           : <button className="primary" onClick={() => setShowAuth(true)}>{tr(lang,'login')}</button>}
       </nav>
     </header>
-    {toast && <div className="toast">{toast}</div>}
+    {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
 
     {(settings.announcement || settings.maintenance) && <div className="banner">
       {settings.maintenance ? `🛠️ ${settings.maintenanceMessage}` : `📢 ${settings.announcement}`}
@@ -699,7 +740,7 @@ export default function App() {
       <h3>How points work</h3>
       <p className="muted">Earn 1 point per ₹10 booked, 20 points per review. Redeem 100 points = ₹10 off at booking. Tiers: 🥉 Bronze → 🥈 Silver (400) → 🥇 Gold (1000) → 💎 Platinum (2000).</p>
       <h3>Transactions</h3>
-      {txns.map(t => <div key={t.id} className="txn"><span>{t.label}<small>{t.date}</small></span>
+      {txns.filter(t => isAdmin || t.userId === currentUser?.id).map(t => <div key={t.id} className="txn"><span>{t.label}<small>{t.date}</small></span>
         <strong className={t.amount >= 0 ? 'pos' : 'neg'}>{t.amount >= 0 ? '+' : '−'}{inr(Math.abs(t.amount))}</strong></div>)}
     </main>}
 
@@ -784,9 +825,9 @@ export default function App() {
                     <span className="badge green">active</span></div>)}</section>}
               <section className="panel"><div className="panelhead"><h3>🔔 Latest notifications</h3>
                 <button className="link" onClick={() => setDashTab('alerts')}>View all →</button></div>
-                {notices.slice(0, 3).map(n => <div key={n.id} className="minirow">
+                {myNotices.slice(0, 3).map(n => <div key={n.id} className="minirow">
                   <span>{n.icon} <b>{n.title}</b><small>{n.body}</small></span><small className="muted">{n.date}</small></div>)}
-                {notices.length === 0 && <p className="muted">No notifications yet.</p>}</section>
+                {myNotices.length === 0 && <p className="muted">No notifications yet.</p>}</section>
             </>}
 
             {dashTab === 'bookings' && <section className="panel">
@@ -816,13 +857,13 @@ export default function App() {
               <div className="panelhead"><h3>🔔 Notifications</h3>
                 {notices.length > 0 && <button className="link"
                   onClick={() => setNotices(notices.map(n => ({ ...n, read: true })))}>Mark all read</button>}</div>
-              {notices.map(n => <article key={n.id} className={n.read ? 'listrow' : 'listrow unreadrow'}>
+              {myNotices.map(n => <article key={n.id} className={n.read ? 'listrow' : 'listrow unreadrow'}>
                 <span className="noticeicon">{n.icon}</span>
                 <div className="grow"><strong>{n.title}</strong><p className="muted">{n.body}</p>
                 <small className="muted">{n.date}</small></div>
                 {!n.read && <button onClick={() => setNotices(notices.map(x => x.id === n.id ? { ...x, read: true } : x))}>Mark read</button>}
               </article>)}
-              {notices.length === 0 && <p className="muted">No notifications yet.</p>}
+              {myNotices.length === 0 && <p className="muted">No notifications yet.</p>}
             </section>}
 
             {dashTab === 'profile' && <section className="panel">
@@ -833,7 +874,7 @@ export default function App() {
                 <label>Vehicle number<input value={profile.vehicle} onChange={e => setProfile({ ...profile, vehicle: e.target.value })} /></label>
                 <label>Email<input value={currentUser.email} disabled /></label>
               </div>
-              <button className="primary" onClick={() => { setUsers(users.map(u => u.id === currentUser.id ? { ...u, ...profile, vehicles: addSavedPlate(savedPlates, profile.vehicle) } : u)); setVehicle(profile.vehicle); setToast('✅ Profile updated') }}>Save profile</button>
+              <button className="primary" onClick={() => { if (!profile.name.trim() || !validPhone(profile.phone) || !validPlate(profile.vehicle)) { setToast('❌ Enter name, valid 10-digit phone and vehicle plate'); return } setUsers(users.map(u => u.id === currentUser.id ? { ...u, ...profile, name: profile.name.trim(), vehicle: normalizePlate(profile.vehicle), vehicles: addSavedPlate(savedPlates, profile.vehicle) } : u)); setVehicle(normalizePlate(profile.vehicle)); setToast('✅ Profile updated') }}>Save profile</button>
               <h4>🎁 Refer & earn {REFERRAL_POINTS} points</h4>
               <div className="summary"><span>Your referral code<br /><small className="muted">Friend applies it at sign-up or in Profile — you both earn {REFERRAL_POINTS} pts</small></span>
                 <strong>{referralCodeFor(currentUser)}</strong></div>
@@ -849,6 +890,7 @@ export default function App() {
                 <button className="link" aria-label={`Remove ${pl}`} onClick={() => setUsers(users.map(u => u.id === currentUser.id ? { ...u, vehicles: savedPlates.filter(x => x !== pl) } : u))}> ✕</button></span>)}</div>
               <div className="topup"><input value={plateInput} onChange={e => setPlateInput(e.target.value)} placeholder="KA 25 MN 1234" aria-label="New vehicle plate" />
                 <button onClick={() => { if (!validPlate(plateInput)) { setToast('❌ Enter valid plate like KA 25 MN 1234'); return }
+                  if (addSavedPlate(savedPlates, plateInput).length === savedPlates.length) { setToast(savedPlates.length >= 5 ? '❌ Maximum 5 saved plates — remove one first' : '❌ Plate already saved'); return }
                   setUsers(users.map(u => u.id === currentUser.id ? { ...u, vehicles: addSavedPlate(savedPlates, plateInput) } : u))
                   setPlateInput(''); setToast('✅ Plate saved') }}>Add plate</button></div>
             </section>}
@@ -869,7 +911,7 @@ export default function App() {
           {pay.status==='success' && <button className="danger" onClick={() => refundPayment(pay)}>Refund</button>}
         </article>)}
       <h3>Transaction history</h3>
-      {txns.filter(x=>isAdmin || !x.userId || x.userId===currentUser.id).map(x =>
+      {txns.filter(x=>isAdmin || x.userId===currentUser.id).map(x =>
         <div key={x.id} className="txn"><span>{x.label}<small>{x.date}{x.method?` · ${x.method}`:''}{x.status?` · ${x.status}`:''}</small></span>
           <strong className={x.amount>=0?'pos':'neg'}>{x.amount>=0?'+':'−'}{inr(Math.abs(x.amount))}</strong></div>)}
     </main>}
@@ -987,8 +1029,8 @@ export default function App() {
 
     {view === 'alerts' && <main className="page"><h2>🔔 Notifications</h2>
       {notices.length > 0 && <button onClick={() => setNotices(notices.map(n => ({ ...n, read: true })))}>Mark all read</button>}
-      {notices.length === 0 && <p className="empty">No notifications yet.</p>}
-      {notices.map(n => <article key={n.id} className={n.read ? 'rowcard' : 'rowcard unread'}>
+      {myNotices.length === 0 && <p className="empty">No notifications yet.</p>}
+      {myNotices.map(n => <article key={n.id} className={n.read ? 'rowcard' : 'rowcard unread'}>
         <span className="emoji">{n.icon}</span>
         <div className="grow"><strong>{n.title}</strong><p className="muted">{n.body}</p><small className="muted">{n.date}</small></div>
         {!n.read && <button onClick={() => setNotices(notices.map(x => x.id === n.id ? { ...x, read: true } : x))}>Mark read</button>}
@@ -1241,7 +1283,7 @@ export default function App() {
         {users.map(u => <article key={u.id} className="rowcard"><div className="grow"><strong>{u.role==='admin'?'🛠️':'👤'} {u.name}</strong>
           <p className="muted">{u.email} · {u.phone} · {u.vehicle} · wallet {inr(u.wallet)} · {u.points} pts · joined {u.createdAt}</p></div>
           <span className={u.active?'badge green':'badge red'}>{u.active?'active':'disabled'}</span>
-          <button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:x.wallet+100}:x))}>+₹100 wallet</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:Math.max(0,x.wallet-100)}:x))}>−₹100</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,role:x.role==='admin'?'user':'admin'}:x))}>Make {u.role==='admin'?'user':'admin'}</button>
+          <button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:x.wallet+100}:x))}>+₹100 wallet</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:Math.max(0,x.wallet-100)}:x))}>−₹100</button><button disabled={u.id===currentUser?.id} onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,role:x.role==='admin'?'user':'admin'}:x))}>Make {u.role==='admin'?'user':'admin'}</button>
           <button className="danger" disabled={u.id===currentUser?.id} onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,active:!x.active}:x))}>{u.active?'Disable':'Enable'}</button>
         </article>)}</section>}
       {adminTab === 'payments' && <section className="panel adminpanel"><h3>All payments ({payments.length}) · collected {inr(payments.filter(p=>p.status==='success').reduce((a,p)=>a+p.amount,0))}</h3>
@@ -1268,8 +1310,8 @@ export default function App() {
     </main>}
 
     {pass && <div className="overlay" onClick={() => setPass(null)}>
-      <div className="modal passmodal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={() => setPass(null)}>✕</button>
+      <div className="modal passmodal" role="dialog" aria-modal="true" aria-label="Entry pass" onClick={e => e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setPass(null)}>✕</button>
         <h2>📱 Entry pass</h2>
         <div className="qr" aria-label={`Entry code ${pass.code}`}>
           {qrPattern(pass.code).map((on, i) => <span key={i} className={on ? 'on' : ''} />)}
@@ -1287,8 +1329,8 @@ export default function App() {
     </div>}
 
     {selected && quote && <div className="overlay" onClick={() => setSelected(null)}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={() => setSelected(null)}>✕</button>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setSelected(null)}>✕</button>
         <h2>{selected.image} {selected.name}
           <button className="fav" onClick={() => toggleFav(selected.id, selected.name)}>{favourites.includes(selected.id) ? '❤️' : '🤍'}</button></h2>
         <div className="spotphoto modalphoto" style={{ background: spotGradient(selected) }} role="img" aria-label={`${selected.name} photo placeholder`}>
@@ -1427,8 +1469,8 @@ export default function App() {
     </div>}
 
     {showAuth && <div className="overlay" onClick={() => setShowAuth(false)}>
-      <div className="modal" onClick={e=>e.stopPropagation()}>
-        <button className="close" onClick={() => setShowAuth(false)}>✕</button>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setShowAuth(false)}>✕</button>
         {authCard}
       </div></div>}
 
@@ -1436,8 +1478,8 @@ export default function App() {
       const live = bookings.find(x => x.id === extendFor.id) || extendFor
       const q = spot ? extensionQuote(spot, live, extendHours, bookings) : null
       return <div className="overlay" onClick={() => setExtendFor(null)}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={() => setExtendFor(null)}>✕</button>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setExtendFor(null)}>✕</button>
         <h2>⏰ Extend parking time</h2>
         <p className="muted">{live.spotName} · slot <b>{live.slot}</b> · {live.vehicle} ({live.vehicleType}) · {live.code}</p>
         <div className="summary"><span>Currently ends</span><strong>{endLabel(live)}</strong></div>
@@ -1460,13 +1502,13 @@ export default function App() {
       </div></div> })()}
 
     {checkout && currentUser && <div className="overlay" onClick={() => setCheckout(null)}>
-      <div className="modal" onClick={e=>e.stopPropagation()}>
-        <button className="close" onClick={() => setCheckout(null)}>✕</button>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setCheckout(null)}>✕</button>
         <h2>💳 Checkout</h2>
         <div className="summary"><span>{checkout.label}</span><strong>{inr(checkout.amount)}</strong></div>
         {!otpStep ? <>
           <div className="vehicles">
-            {(['UPI','Card','Wallet'] as PaymentMethod[]).map(m =>
+            {((checkout.kind === 'topup' ? ['UPI','Card'] : ['UPI','Card','Wallet']) as PaymentMethod[]).map(m =>
               <button key={m} className={payMethod===m?'chip active':'chip'} onClick={()=>setPayMethod(m)}>
                 {m==='UPI'?'📱 UPI':m==='Card'?'💳 Card':'👛 Wallet'} {m==='Wallet'?`(${inr(wallet)})`:''}</button>)}
           </div>
@@ -1492,8 +1534,8 @@ export default function App() {
       </div></div>}
 
     {invoice && <div className="overlay" onClick={() => setInvoice(null)}>
-      <div className="modal" onClick={e=>e.stopPropagation()}>
-        <button className="close" onClick={() => setInvoice(null)}>✕</button>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setInvoice(null)}>✕</button>
         <h2>🧾 Invoice {invoice.invoiceId}</h2>
         <pre className="invoice">{invoiceText(invoice, bookings.find(b=>b.code===invoice.bookingCode))}</pre>
         <div className="topup">
@@ -1508,22 +1550,22 @@ export default function App() {
 
     <button className="supportfab" onClick={() => setShowSupport(true)} aria-label="Open support chat">💬 Support</button>
     {showSupport && <div className="overlay" onClick={() => setShowSupport(false)}>
-      <div className="modal supportmodal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={() => setShowSupport(false)}>✕</button>
+      <div className="modal supportmodal" role="dialog" aria-modal="true" aria-label="Support chat" onClick={e => e.stopPropagation()}>
+        <button className="close" aria-label="Close dialog" onClick={() => setShowSupport(false)}>✕</button>
         <h2>💬 ParkEasy support</h2>
         <p className="muted">Lost vehicle help, refunds, EV charging, add-ons, recurring bookings & more. Local demo bot — replies instantly.</p>
         <div className="vehicles">{SUPPORT_TOPICS.map(topic =>
           <button key={topic} className="chip" onClick={() => askSupport(topic)}>{topic}</button>)}</div>
         <div className="chatlog">
-          {chat.length === 0 && <div className="chatmsg bot">👋 Hi! Tap a topic above or type below. Try “Lost my vehicle”.</div>}
-          {chat.map(m => <div key={m.id} className={m.from === 'user' ? 'chatmsg user' : 'chatmsg bot'}>{m.text}</div>)}
+          {chat.filter(m => !m.userId || m.userId === currentUser?.id).length === 0 && <div className="chatmsg bot">👋 Hi! Tap a topic above or type below. Try “Lost my vehicle”.</div>}
+          {chat.filter(m => !m.userId || m.userId === currentUser?.id).map(m => <div key={m.id} className={m.from === 'user' ? 'chatmsg user' : 'chatmsg bot'}>{m.text}</div>)}
         </div>
         <div className="topup">
           <input className="grow" value={supportInput} placeholder="Ask support… e.g. lost my vehicle"
             onChange={e => setSupportInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') askSupport(supportInput) }} aria-label="Support message" />
           <button className="primary" onClick={() => askSupport(supportInput)}>Send</button>
-          {chat.length > 0 && <button onClick={() => setChat([])}>Clear</button>}
+          {chat.some(m => !m.userId || m.userId === currentUser?.id) && <button onClick={() => setChat(chat.filter(m => m.userId && m.userId !== currentUser?.id))}>Clear</button>}
         </div>
         <p className="muted">Still stuck? {settings.supportEmail}</p>
       </div></div>}

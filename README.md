@@ -87,7 +87,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 34 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority, admin slots, Hubli-Dharwad, monthly pass, owner, i18n, recurring, EV kWh, add-ons, cheapest-nearby, support bot, referral, support page FAQ/tickets)
+npm test        # 38 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority, admin slots, Hubli-Dharwad, monthly pass, owner, i18n, recurring, EV kWh, add-ons, cheapest-nearby, support bot, referral, support page FAQ/tickets)
 npm run build   # production build to dist/
 ```
 

@@ -341,3 +341,32 @@ describe('recurring, EV, add-ons, cheapest, support, referral', () => {
     expect(applyReferral(seedUsers, 'PE-NOPE-0000', admin.id).ok).toBe(false)
   })
 })
+
+describe('support page tickets and FAQ', () => {
+  it('help topics and searchable FAQ cover required areas', async () => {
+    const { HELP_TOPICS, SUPPORT_FAQS, searchFaqs } = await import('./logic')
+    expect(HELP_TOPICS.map(t => t.id)).toEqual(expect.arrayContaining(
+      ['booking', 'payment', 'refund', 'lost-vehicle', 'ev']))
+    expect(SUPPORT_FAQS.length).toBeGreaterThanOrEqual(10)
+    expect(searchFaqs('refund').every(f => /refund/i.test(f.q + f.a))).toBe(true)
+    expect(searchFaqs('', 'ev').length).toBeGreaterThanOrEqual(2)
+    expect(searchFaqs('not-a-real-topic')).toEqual([])
+  })
+  it('creates, validates, lists and updates local tickets', async () => {
+    const { createSupportTicket, validateTicket, updateTicketStatus, visibleTickets } = await import('./logic')
+    const user = { id: 'u1', name: 'Uday', email: 'user@parkeasy.in', role: 'user' as const }
+    expect(validateTicket({ subject: 'Hi', message: 'short' })).toContain('subject')
+    expect(validateTicket({ subject: 'Refund issue', message: 'Refund has not reached my wallet yet' })).toBe('')
+    const ticket = createSupportTicket({ id: 'ticket-1', user, topic: 'refund', priority: 'high',
+      subject: ' Refund issue ', message: ' Refund has not reached my wallet yet ',
+      bookingCode: ' pe-abc123 ', date: '2026-12-21' })
+    expect(ticket).toMatchObject({ status: 'open', subject: 'Refund issue', bookingCode: 'PE-ABC123' })
+    expect(ticket.code).toMatch(/^SUP-[A-Z0-9]{6}$/)
+    expect(visibleTickets([ticket], user)).toEqual([ticket])
+    expect(visibleTickets([ticket], { id: 'other', role: 'user' })).toEqual([])
+    expect(visibleTickets([ticket], { id: 'admin', role: 'admin' })).toEqual([ticket])
+    const resolved = updateTicketStatus([ticket], ticket.id, 'resolved', '2026-12-22')[0]
+    expect(resolved.status).toBe('resolved'); expect(resolved.updatedAt).toBe('2026-12-22')
+    expect(resolved.reply).toContain('resolved')
+  })
+})

@@ -39,10 +39,12 @@ export interface Booking {
 export type Recurrence = 'once' | 'daily' | 'weekdays'
 export interface BookingAddOns { valet: boolean; carWash: boolean; evKwh: number;
   evPricePerKwh: number; valetAmount: number; carWashAmount: number; evAmount: number; total: number }
-export interface ChatMessage { id: string; from: 'user' | 'bot'; text: string; date: string }
+export interface ChatMessage { id: string; from: 'user' | 'bot'; text: string; date: string; userId?: string }
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
 export interface Txn { id: string; label: string; amount: number; date: string; userId?: string; method?: PaymentMethod; status?: 'success'|'refunded'|'pending'; invoiceId?: string }
-export interface Notice { id: string; icon: string; title: string; body: string; date: string; read: boolean }
+export interface Notice { id: string; icon: string; title: string; body: string; date: string; read: boolean; userId?: string }
+/** Local calendar date (YYYY-MM-DD) — avoids UTC shifting the day in IST. */
+export const localDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 export interface MonthlyPass { id: string; code: string; userId: string; userName: string; spotId: string;
   spotName: string; vehicle: string; vehicleType: VehicleType; startDate: string; validUntil: string;
   amount: number; status: 'active' | 'expired' | 'cancelled'; paymentId?: string }
@@ -93,7 +95,8 @@ export function ensureSpotConfig(s: Spot): Spot {
   const slotConfig = s.slotConfig && VEHICLE_TYPES.every(v => s.slotConfig[v])
     ? Object.fromEntries(VEHICLE_TYPES.map(v => [v, Object.assign({ total: 0, booked: 0, blocked: 0, pricePerHour: 10 }, s.slotConfig[v])])) as Record<VehicleType, VehicleSlotConfig>
     : deriveSlotConfig(s)
-  return syncSpot({ ...s, slotConfig, peak: { ...defaultPeak(), ...(s.peak || {}) } })
+  const peak = { ...defaultPeak(), ...(s.peak || {}) }; peak.multiplier = Math.min(3, Math.max(1, Number.isFinite(peak.multiplier) ? peak.multiplier : 1.25))
+  return syncSpot({ ...s, slotConfig, peak })
 }
 export const vehicleSlots = (s: Spot, v: VehicleType): VehicleSlotConfig =>
   (s.slotConfig && s.slotConfig[v]) || deriveSlotConfig(s)[v]
@@ -106,7 +109,7 @@ export const vehicleOccupancy = (s: Spot, v: VehicleType) => {
 export const vehicleBasePrice = (s: Spot, v: VehicleType) => vehicleSlots(s, v).pricePerHour
 export const isPeakHour = (s: Spot, hour: number) => {
   const pk = s.peak || defaultPeak(); if (!pk.enabled) return false
-  const inWin = (a: number, b: number) => a <= b ? hour >= a && hour <= b : hour >= a || hour <= b
+  const inWin = (a: number, b: number) => a === b ? false : a < b ? hour >= a && hour < b : hour >= a || hour < b
   return inWin(pk.morningStart, pk.morningEnd) || inWin(pk.eveningStart, pk.eveningEnd)
 }
 export const peakLabel = (s: Spot) => {
@@ -122,18 +125,19 @@ export function createSpot(input: NewLocationInput, id: string): Spot {
   return syncSpot({ id, name: input.name.trim(), area: input.area.trim() || input.name.trim(),
     city: input.zone === 'Dharwad' ? 'Dharwad' : 'Hubballi', address: input.address.trim(), pricePerHour: 0, totalSlots: 0, bookedSlots: 0,
     rating: 0, reviews: 0, amenities: input.amenities, type: input.type,
-    distanceKm: input.distanceKm ?? 2, image: input.image || '🅿️', x: input.x ?? 50, y: input.y ?? 50,
+    distanceKm: Math.max(0, Number.isFinite(input.distanceKm) ? input.distanceKm! : 2), image: input.image || '🅿️', x: Math.min(95, Math.max(5, Number.isFinite(input.x) ? input.x! : 50)), y: Math.min(95, Math.max(5, Number.isFinite(input.y) ? input.y! : 50)),
     zone: input.zone || 'Hubli', vehicles: [], blockedSlots: 0, openHour: 0, closeHour: 24,
-    monthlyPass: input.monthlyPass ?? 1500, clearanceM: 2.4,
+    monthlyPass: Math.max(0, Number.isFinite(input.monthlyPass) ? input.monthlyPass! : 1500), clearanceM: 2.4,
     slotConfig: input.slotConfig, peak: input.peak, ownerId: input.ownerId, ownerName: input.ownerName })
 }
 /** Admin: edit one vehicle type's slots/price at a location (clamped to sane values). */
 export function updateVehicleSlots(s: Spot, v: VehicleType, patch: Partial<VehicleSlotConfig>): Spot {
   const cur = vehicleSlots(s, v)
-  const total = Math.max(0, Math.min(1000, Math.round(patch.total ?? cur.total)))
-  const booked = Math.max(0, Math.min(total, Math.round(patch.booked ?? cur.booked)))
-  const blocked = Math.max(0, Math.min(total - booked, Math.round(patch.blocked ?? cur.blocked)))
-  const pricePerHour = Math.max(5, Math.min(500, Math.round(patch.pricePerHour ?? cur.pricePerHour)))
+  const finite = (v: number | undefined, fallback: number) => Number.isFinite(v) ? v! : fallback
+  const total = Math.max(0, Math.min(1000, Math.round(finite(patch.total, cur.total))))
+  const booked = Math.max(0, Math.min(total, Math.round(finite(patch.booked, cur.booked))))
+  const blocked = Math.max(0, Math.min(total - booked, Math.round(finite(patch.blocked, cur.blocked))))
+  const pricePerHour = Math.max(5, Math.min(500, Math.round(finite(patch.pricePerHour, cur.pricePerHour))))
   return syncSpot({ ...ensureSpotConfig(s), slotConfig: { ...ensureSpotConfig(s).slotConfig, [v]: { total, booked, blocked, pricePerHour } } })
 }
 
@@ -228,7 +232,7 @@ export function extensionQuote(s: Spot, b: Booking, extraHours: number, allBooki
   const breakdown = Array.from({ length: extraHours }, (_, i) => {
     const at = new Date(end.getTime() + i * 36e5)
     const d = dynamicPrice(s, at.getHours(), b.vehicleType)
-    return { hour: at.getHours(), date: at.toISOString().slice(0,10), perHour: Math.max(5, d.perHour + (b.slotPremiumPerHour || 0)), peak: d.peak, reason: d.reason }
+    return { hour: at.getHours(), date: localDateString(at), perHour: Math.max(5, d.perHour + (b.slotPremiumPerHour || 0)), peak: d.peak, reason: d.reason }
   })
   const amount = breakdown.reduce((a, x) => a + x.perHour, 0)
   let ok = true, reason = `${b.vehicleType} slot ${b.slot} kept · ${freeInWindow} of ${capacity} ${b.vehicleType} slots free in the extended window`
@@ -243,7 +247,7 @@ export function extensionQuote(s: Spot, b: Booking, extraHours: number, allBooki
     freeInWindow, capacity, overlapping }
 }
 export type ExtensionQuote = ReturnType<typeof extensionQuote>
-export function applyExtension(b: Booking, q: ExtensionQuote, invoiceId?: string, date = new Date().toISOString().slice(0,10)): Booking {
+export function applyExtension(b: Booking, q: ExtensionQuote, invoiceId?: string, date = localDateString()): Booking {
   if (!q.ok) return b
   return { ...b, hours: q.newHours, amount: b.amount + q.amount,
     pointsEarned: b.pointsEarned + q.pointsEarned,
@@ -458,7 +462,7 @@ export interface User { id: string; name: string; email: string; phone: string; 
   favourites: string[]; createdAt: string; referredBy?: string }
 export interface Payment { id: string; invoiceId: string; userId: string; userName: string;
   label: string; amount: number; method: PaymentMethod; detail: string;
-  status: 'success' | 'refunded'; date: string; bookingCode?: string }
+  status: 'success' | 'refunded' | 'partially-refunded'; date: string; bookingCode?: string; kind?: 'booking'|'topup'|'extend'|'pass' }
 
 export const hashPassword = (pw: string) => { let h = 5381; for (const c of 'parkeasy:' + pw) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return 'h' + h.toString(36) }
 export const seedUsers: User[] = [
@@ -470,7 +474,7 @@ export const seedUsers: User[] = [
     vehicles:['KA 25 CD 5555'], passwordHash: hashPassword('owner123'), role:'owner', active:true, wallet:2000, points:300, favourites:[], createdAt:'2026-12-20' },
 ]
 export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
-export const validPhone = (p: string) => /^[6-9]\d{9}$/.test(p.replace(/\D/g, '').slice(-10))
+export const validPhone = (p: string) => /^[6-9]\d{9}$/.test(p.replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, ''))
 export function authenticate(users: User[], email: string, password: string): User | null {
   const u = users.find(x => x.email.toLowerCase() === email.trim().toLowerCase())
   return u && u.active && u.passwordHash === hashPassword(password) ? u : null
@@ -607,17 +611,14 @@ export const addDays = (date: string, days: number) => {
   const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
 }
-export const tomorrow = (from = new Date()) => {
-  const local = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`
-  return addDays(local, 1)
-}
+export const tomorrow = (from = new Date()) => addDays(localDateString(from), 1)
 /** Dates for a booking series: once = just the start date; daily = N consecutive
  * days; weekdays = next N Mon–Fri days (skips Sat/Sun, start rolls to Monday). */
 export function recurringDates(startDate: string, recurrence: Recurrence, occurrences = 7): string[] {
   const n = recurrence === 'once' ? 1 : Math.max(1, Math.min(30, Math.round(occurrences)))
   const out: string[] = []; let d = startDate
   while (out.length < n) {
-    const day = new Date(d + 'T00:00:00').getDay()
+    const day = new Date(d + 'T00:00:00Z').getUTCDay()
     if (recurrence !== 'weekdays' || (day >= 1 && day <= 5)) out.push(d)
     d = addDays(d, 1)
   }
@@ -675,7 +676,7 @@ export function cheapestNearby(spots: Spot[], vehicle: VehicleType, hour: number
 /** Lost-vehicle help: exact slot/location of the user's latest active booking. */
 export function lostVehicleHelp(bookings: Booking[], spots: Spot[], userId?: string): string {
   const mine = bookings.filter(b => b.status === 'confirmed' && (!userId || b.userId === userId))
-    .sort((a, b) => (b.date + b.startHour).localeCompare(a.date + a.startHour))
+    .sort((a, b) => bookingStart(b).getTime() - bookingStart(a).getTime())
   const b = mine[0]
   if (!b) return '🚗 No active booking found on this account. Check My Bookings, or tell me the location name and vehicle number and I will help you trace it. Support: support@parkeasy.in'
   const spot = spots.find(s => s.id === b.spotId)

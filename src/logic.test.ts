@@ -370,3 +370,32 @@ describe('support page tickets and FAQ', () => {
     expect(resolved.reply).toContain('resolved')
   })
 })
+
+describe('review fixes', () => {
+  it('peak window end is exclusive, local date does not shift', async () => {
+    const { isPeakHour, localDateString, tomorrow } = await import('./logic')
+    const s = seedSpots[0]
+    expect(isPeakHour(s, 8)).toBe(true); expect(isPeakHour(s, 11)).toBe(false)
+    expect(isPeakHour(s, 17)).toBe(true); expect(isPeakHour(s, 20)).toBe(false)
+    expect(localDateString(new Date(2026, 11, 21, 0, 30))).toBe('2026-12-21')
+    expect(tomorrow(new Date(2026, 11, 21, 23, 30))).toBe('2026-12-22')
+  })
+  it('phone validation rejects junk, accepts +91', async () => {
+    const { validPhone } = await import('./logic')
+    expect(validPhone('+91 98765 43210')).toBe(true)
+    expect(validPhone('123456789012')).toBe(false)
+    expect(validPhone('5876543210')).toBe(false)
+  })
+  it('lost vehicle picks latest booking by start time', async () => {
+    const { lostVehicleHelp } = await import('./logic')
+    const early = booking({ id:'a', userId:'u1', slot:'EARLY', date:'2026-12-21', startHour:9 })
+    const late = booking({ id:'b', userId:'u1', slot:'LATE', date:'2026-12-21', startHour:10 })
+    expect(lostVehicleHelp([early, late], seedSpots, 'u1')).toContain('LATE')
+  })
+  it('admin slot edits clamp NaN / invalid values', async () => {
+    const { updateVehicleSlots, vehicleSlots } = await import('./logic')
+    const s = updateVehicleSlots(seedSpots[0], 'Car', { total: NaN, booked: NaN, pricePerHour: Infinity })
+    const c = vehicleSlots(s, 'Car')
+    expect(Number.isFinite(c.total) && Number.isFinite(c.booked) && Number.isFinite(c.pricePerHour)).toBe(true)
+  })
+})

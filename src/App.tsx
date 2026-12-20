@@ -81,7 +81,7 @@ export default function App() {
   const [newCfg, setNewCfg] = useState(blankCfg)
   const [newPeak, setNewPeak] = useState<PeakConfig>(defaultPeak)
   const [adminVehicle, setAdminVehicle] = useState<VehicleType>('Car')
-  const currentUser = users.find(u => u.id === sessionId) || null
+  const currentUser = users.find(u => u.id === sessionId && u.active) || null
   const isAdmin = currentUser?.role === 'admin'
   const isOwner = currentUser?.role === 'owner' || isAdmin
   const savedPlates = currentUser?.vehicles?.length ? currentUser.vehicles : currentUser ? [currentUser.vehicle] : []
@@ -179,7 +179,7 @@ export default function App() {
     setUsers(allUsers); notify('🎉','Account created','Welcome bonus ₹500 + 100 points added.')
     setTimeout(() => loginAs(finalUser), 0)
   }
-  function logout() { setSessionId(''); setView('home'); setToast('Logged out') }
+  function logout() { setSessionId(''); setView('home'); setShowAuth(false); setAuthMode('login'); setSelected(null); setCheckout(null); setShowSupport(false); setToast('Logged out — login to continue') }
   function savePlate(plate: string) {
     if (!currentUser) return
     const plates = addSavedPlate(savedPlates, plate)
@@ -448,6 +448,57 @@ export default function App() {
     monthlyPass: admin.monthlyPass, amenities: admin.amenities.join(', ') }) }, [adminSpot]) // eslint-disable-line
   const maxDay = Math.max(1, ...stats.byDay.map(d => d.amount))
   const maxHour = Math.max(1, ...stats.byHour)
+
+  const authCard = <>
+        <h2>{authMode==='login' ? '🔐 Login to ParkEasy' : '✨ Create account'}</h2>
+        <div className="topup">
+          <button type="button" className={authMode==='login'?'chip active':'chip'} onClick={()=>setAuthMode('login')}>Login</button>
+          <button type="button" className={authMode==='signup'?'chip active':'chip'} onClick={()=>setAuthMode('signup')}>Sign up</button>
+        </div>
+        <form onSubmit={e => { e.preventDefault(); authMode==='login' ? doLogin() : doSignup() }}>
+        <div className="form" style={{display:'grid'}}>
+          {authMode==='signup' && <label>Full name<input value={authForm.name} onChange={e=>setAuthForm({...authForm,name:e.target.value})} placeholder="Your name" autoComplete="name" /></label>}
+          <label>Email<input type="email" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})} autoComplete="email" /></label>
+          {authMode==='signup' && <label>Phone<input value={authForm.phone} onChange={e=>setAuthForm({...authForm,phone:e.target.value})} placeholder="9876543210" autoComplete="tel" /></label>}
+          <label>Password<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="••••••••" autoComplete={authMode==='login' ? 'current-password' : 'new-password'} /></label>
+          {authMode==='signup' && <label>Referral code (optional, both earn {REFERRAL_POINTS} pts)<input value={authForm.referral} onChange={e=>setAuthForm({...authForm,referral:e.target.value})} placeholder="PE-UDAY-XXXX" /></label>}
+          {authMode==='signup' && <label>Account type<select value={authForm.role} onChange={e=>setAuthForm({...authForm,role:e.target.value as Role})}>
+            <option value="user">👤 User</option><option value="owner">🏠 Parking owner</option><option value="admin">🛠️ Admin (demo)</option></select></label>}
+        </div>
+        <button type="submit" className="primary big">{authMode==='login'?'Login':'Create account & get ₹500 bonus'}</button>
+        </form>
+        <div className="quote"><div><span>👤 Demo user</span><b>user@parkeasy.in / user123</b></div>
+          <div><span>🛠️ Demo admin</span><b>admin@parkeasy.in / admin123</b></div>
+          <div><span>🏠 Demo owner</span><b>owner@parkeasy.in / owner123</b></div></div>
+        <div className="topup">
+          <button type="button" onClick={()=>{const u=authenticate(users,'user@parkeasy.in','user123'); if(u)loginAs(u)}}>One-tap user login</button>
+          <button type="button" onClick={()=>{const u=authenticate(users,'admin@parkeasy.in','admin123'); if(u)loginAs(u)}}>One-tap admin login</button>
+          <button type="button" onClick={()=>{const u=authenticate(users,'owner@parkeasy.in','owner123'); if(u)loginAs(u)}}>One-tap owner login</button>
+        </div>
+        <p className="muted">Local demo accounts stored in your browser. No real credentials leave this device.</p>
+  </>
+
+  if (!currentUser) return <div className={theme === 'light' ? 'app light' : 'app'}>
+    <header>
+      <div className="brand"><span className="logo">P</span><div><strong>ParkEasy</strong><small>{tr(lang,'tagline')}</small></div></div>
+      <nav>
+        <select value={lang} onChange={e => setLang(e.target.value as Lang)} aria-label="Language">
+          {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
+      </nav>
+    </header>
+    {toast && <div className="toast">{toast}</div>}
+    <main className="authgate">
+      <section className="authhero">
+        <h1>{tr(lang,'heroTitle')}</h1>
+        <p>Hubli–Dharwad parking with live availability, dynamic pricing, QR entry passes, wallet payments and loyalty rewards.</p>
+        <p className="muted">🔐 Login or sign up to access ParkEasy — locations, booking, wallet and dashboards are available only after login.</p>
+        <div className="amen"><span>🗺️ Live map</span><span>🎯 Choose your slot</span><span>💳 UPI / Card / Wallet</span><span>🎫 Monthly pass</span></div>
+      </section>
+      <section className="authcard">{authCard}</section>
+    </main>
+    <footer>ParkEasy by Uday Belavadi · Hubli–Dharwad · Demo data stored locally</footer>
+  </div>
 
   return <div className={theme === 'light' ? 'app light' : 'app'}>
     <header>
@@ -1224,30 +1275,7 @@ export default function App() {
     {showAuth && <div className="overlay" onClick={() => setShowAuth(false)}>
       <div className="modal" onClick={e=>e.stopPropagation()}>
         <button className="close" onClick={() => setShowAuth(false)}>✕</button>
-        <h2>{authMode==='login' ? '🔐 Login to ParkEasy' : '✨ Create account'}</h2>
-        <div className="topup">
-          <button className={authMode==='login'?'chip active':'chip'} onClick={()=>setAuthMode('login')}>Login</button>
-          <button className={authMode==='signup'?'chip active':'chip'} onClick={()=>setAuthMode('signup')}>Sign up</button>
-        </div>
-        <div className="form" style={{display:'grid'}}>
-          {authMode==='signup' && <label>Full name<input value={authForm.name} onChange={e=>setAuthForm({...authForm,name:e.target.value})} placeholder="Your name" /></label>}
-          <label>Email<input value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})} /></label>
-          {authMode==='signup' && <label>Phone<input value={authForm.phone} onChange={e=>setAuthForm({...authForm,phone:e.target.value})} placeholder="9876543210" /></label>}
-          <label>Password<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="••••••••" /></label>
-          {authMode==='signup' && <label>Referral code (optional, both earn {REFERRAL_POINTS} pts)<input value={authForm.referral} onChange={e=>setAuthForm({...authForm,referral:e.target.value})} placeholder="PE-UDAY-XXXX" /></label>}
-          {authMode==='signup' && <label>Account type<select value={authForm.role} onChange={e=>setAuthForm({...authForm,role:e.target.value as Role})}>
-            <option value="user">👤 User</option><option value="owner">🏠 Parking owner</option><option value="admin">🛠️ Admin (demo)</option></select></label>}
-        </div>
-        <button className="primary big" onClick={authMode==='login'?doLogin:doSignup}>{authMode==='login'?'Login':'Create account & get ₹500 bonus'}</button>
-        <div className="quote"><div><span>👤 Demo user</span><b>user@parkeasy.in / user123</b></div>
-          <div><span>🛠️ Demo admin</span><b>admin@parkeasy.in / admin123</b></div>
-          <div><span>🏠 Demo owner</span><b>owner@parkeasy.in / owner123</b></div></div>
-        <div className="topup">
-          <button onClick={()=>{const u=authenticate(users,'user@parkeasy.in','user123'); if(u)loginAs(u)}}>One-tap user login</button>
-          <button onClick={()=>{const u=authenticate(users,'admin@parkeasy.in','admin123'); if(u)loginAs(u)}}>One-tap admin login</button>
-          <button onClick={()=>{const u=authenticate(users,'owner@parkeasy.in','owner123'); if(u)loginAs(u)}}>One-tap owner login</button>
-        </div>
-        <p className="muted">Local demo accounts stored in your browser. No real credentials leave this device.</p>
+        {authCard}
       </div></div>}
 
     {extendFor && (() => { const spot = spots.find(s => s.id === extendFor.spotId)

@@ -18,7 +18,7 @@ export interface Spot {
   x: number; y: number; zone: string; vehicles: VehicleType[]; blockedSlots: number;
   openHour: number; closeHour: number; monthlyPass: number; clearanceM: number;
   slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig;
-  slotEdits?: Record<string, SlotEdit>;
+  slotEdits?: Record<string, SlotEdit>; ownerId?: string; ownerName?: string;
 }
 export type SlotPriority = 'recommended' | 'nearest' | 'cheapest' | 'ev' | 'covered' | 'ground'
 export interface ParkingSlot {
@@ -38,6 +38,9 @@ export interface Booking {
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
 export interface Txn { id: string; label: string; amount: number; date: string; userId?: string; method?: PaymentMethod; status?: 'success'|'refunded'|'pending'; invoiceId?: string }
 export interface Notice { id: string; icon: string; title: string; body: string; date: string; read: boolean }
+export interface MonthlyPass { id: string; code: string; userId: string; userName: string; spotId: string;
+  spotName: string; vehicle: string; vehicleType: VehicleType; startDate: string; validUntil: string;
+  amount: number; status: 'active' | 'expired' | 'cancelled'; paymentId?: string }
 
 export const VEHICLES: { type: VehicleType; icon: string; multiplier: number }[] = [
   { type: 'Bike', icon: '🏍️', multiplier: 0.5 },
@@ -108,15 +111,16 @@ export const peakLabel = (s: Spot) => {
 /** Admin: create a new location with per-vehicle slots/prices + peak timing. */
 export interface NewLocationInput { name: string; area: string; address: string; zone: string;
   type: Spot['type']; amenities: string[]; image?: string; distanceKm?: number; monthlyPass?: number;
-  x?: number; y?: number; slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig }
+  x?: number; y?: number; slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig;
+  ownerId?: string; ownerName?: string }
 export function createSpot(input: NewLocationInput, id: string): Spot {
   return syncSpot({ id, name: input.name.trim(), area: input.area.trim() || input.name.trim(),
-    city: 'Bengaluru', address: input.address.trim(), pricePerHour: 0, totalSlots: 0, bookedSlots: 0,
+    city: input.zone === 'Dharwad' ? 'Dharwad' : 'Hubballi', address: input.address.trim(), pricePerHour: 0, totalSlots: 0, bookedSlots: 0,
     rating: 0, reviews: 0, amenities: input.amenities, type: input.type,
     distanceKm: input.distanceKm ?? 2, image: input.image || '🅿️', x: input.x ?? 50, y: input.y ?? 50,
-    zone: input.zone || 'Central', vehicles: [], blockedSlots: 0, openHour: 0, closeHour: 24,
-    monthlyPass: input.monthlyPass ?? 2500, clearanceM: 2.4,
-    slotConfig: input.slotConfig, peak: input.peak })
+    zone: input.zone || 'Hubli', vehicles: [], blockedSlots: 0, openHour: 0, closeHour: 24,
+    monthlyPass: input.monthlyPass ?? 1500, clearanceM: 2.4,
+    slotConfig: input.slotConfig, peak: input.peak, ownerId: input.ownerId, ownerName: input.ownerName })
 }
 /** Admin: edit one vehicle type's slots/price at a location (clamped to sane values). */
 export function updateVehicleSlots(s: Spot, v: VehicleType, patch: Partial<VehicleSlotConfig>): Spot {
@@ -128,18 +132,27 @@ export function updateVehicleSlots(s: Spot, v: VehicleType, patch: Partial<Vehic
   return syncSpot({ ...ensureSpotConfig(s), slotConfig: { ...ensureSpotConfig(s).slotConfig, [v]: { total, booked, blocked, pricePerHour } } })
 }
 
-const base = { city: 'Bengaluru', blockedSlots: 0, openHour: 0, closeHour: 24, clearanceM: 2.1 }
+const hubli = { city: 'Hubballi', zone: 'Hubli', blockedSlots: 0, openHour: 0, closeHour: 24, clearanceM: 2.4 }
+const dharwad = { city: 'Dharwad', zone: 'Dharwad', blockedSlots: 0, openHour: 0, closeHour: 24, clearanceM: 2.6 }
 const rawSeedSpots = [
-  { ...base, id:'s1', name:'MG Road Central Parking', area:'MG Road', address:'12 MG Road, near Trinity Metro', pricePerHour:40, totalSlots:60, bookedSlots:42, rating:4.6, reviews:128, amenities:['CCTV','EV charging','24x7','Covered','Valet','Restroom'], type:'Covered', distanceKm:0.8, image:'🅿️', x:46, y:38, zone:'Central', vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:4500 },
-  { ...base, id:'s2', name:'Koramangala Forum Lot', area:'Koramangala', address:'Hosur Road, Koramangala 5th Block', pricePerHour:50, totalSlots:120, bookedSlots:97, rating:4.4, reviews:342, amenities:['CCTV','Valet','EV charging','Car wash','Restroom'], type:'Basement', distanceKm:2.1, image:'🏬', x:58, y:68, zone:'South-East', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:5500, clearanceM:2.4 },
-  { ...base, id:'s3', name:'Indiranagar 100 Ft Road', area:'Indiranagar', address:'100 Feet Road, Indiranagar', pricePerHour:30, totalSlots:40, bookedSlots:18, rating:4.2, reviews:86, amenities:['CCTV','24x7','Security'], type:'Open', distanceKm:3.4, image:'🌳', x:66, y:34, zone:'East', vehicles:['Bike','Car','SUV'], monthlyPass:3000, clearanceM:3 },
-  { ...base, id:'s4', name:'Whitefield Tech Park P2', area:'Whitefield', address:'ITPL Main Road, Whitefield', pricePerHour:25, totalSlots:200, bookedSlots:151, rating:4.5, reviews:210, amenities:['CCTV','EV charging','Covered','Security','Shuttle'], type:'Covered', distanceKm:5.2, image:'🏢', x:88, y:30, zone:'East', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:2800, clearanceM:2.6 },
-  { ...base, id:'s5', name:'HSR Layout Sector 1', area:'HSR Layout', address:'27th Main, HSR Sector 1', pricePerHour:20, totalSlots:35, bookedSlots:35, rating:4.0, reviews:54, amenities:['Security'], type:'Open', distanceKm:4.0, image:'🏘️', x:62, y:82, zone:'South-East', vehicles:['Bike','Car'], monthlyPass:2000, clearanceM:3 },
-  { ...base, id:'s6', name:'Electronic City Phase 1', area:'Electronic City', address:'Hosur Road, E-City Phase 1', pricePerHour:15, totalSlots:150, bookedSlots:64, rating:4.3, reviews:167, amenities:['CCTV','Covered','24x7','Shuttle'], type:'Basement', distanceKm:7.8, image:'💻', x:52, y:94, zone:'South', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1800, clearanceM:2.5 },
-  { ...base, id:'s7', name:'Jayanagar 4th Block', area:'Jayanagar', address:'9th Main, Jayanagar 4th Block', pricePerHour:20, totalSlots:50, bookedSlots:22, rating:4.7, reviews:93, amenities:['CCTV','Security','EV charging','Restroom'], type:'Open', distanceKm:3.9, image:'🌿', x:36, y:74, zone:'South', vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:2200, clearanceM:3 },
-  { ...base, id:'s8', name:'Hebbal Flyover Parking', area:'Hebbal', address:'Bellary Road, Hebbal', pricePerHour:35, totalSlots:80, bookedSlots:71, rating:4.1, reviews:61, amenities:['24x7','CCTV','Security'], type:'Covered', distanceKm:6.3, image:'🌉', x:42, y:12, zone:'North', vehicles:['Bike','Car','SUV','Van'], monthlyPass:3500, clearanceM:2.8 },
-  { ...base, id:'s9', name:'Majestic Transit Hub', area:'Majestic', address:'Kempegowda Bus Station, Majestic', pricePerHour:20, totalSlots:300, bookedSlots:188, rating:4.0, reviews:512, amenities:['CCTV','24x7','Security','Restroom','Shuttle'], type:'Basement', distanceKm:1.6, image:'🚌', x:30, y:42, zone:'Central', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:2400, clearanceM:2.6 },
-  { ...base, id:'s10', name:'Yelahanka New Town', area:'Yelahanka', address:'Doddaballapur Road, Yelahanka', pricePerHour:15, totalSlots:90, bookedSlots:31, rating:4.3, reviews:74, amenities:['CCTV','EV charging','Security'], type:'Open', distanceKm:9.4, image:'🌤️', x:48, y:4, zone:'North', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1600, clearanceM:3 },
+  // Hubballi (Hubli) — south-east half of the map
+  { ...hubli, id:'s1', name:'KLE Tech Parking', area:'Vidyanagar', address:'BVB Campus, Vidyanagar, Hubballi', pricePerHour:20, totalSlots:120, bookedSlots:74, rating:4.5, reviews:186, amenities:['CCTV','EV charging','Security','Covered','Restroom'], type:'Covered', distanceKm:2.4, image:'🎓', x:62, y:58, vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:1200 },
+  { ...hubli, id:'s2', name:'Vidyanagar Main Road Parking', area:'Vidyanagar', address:'Vidyanagar Main Road, near KLE Tech, Hubballi', pricePerHour:15, totalSlots:80, bookedSlots:46, rating:4.2, reviews:94, amenities:['CCTV','Security','24x7'], type:'Open', distanceKm:2.8, image:'🏫', x:68, y:52, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:900, clearanceM:3 },
+  { ...hubli, id:'s3', name:'Gokul Road Parking', area:'Gokul Road', address:'Gokul Road, near KLE Hospital, Hubballi', pricePerHour:20, totalSlots:90, bookedSlots:58, rating:4.1, reviews:121, amenities:['CCTV','Security','Restroom'], type:'Open', distanceKm:3.6, image:'🏥', x:74, y:62, vehicles:['Bike','Car','SUV','Van'], monthlyPass:1100, clearanceM:3 },
+  { ...hubli, id:'s4', name:'Hubli Railway Station Parking', area:'Railway Station', address:'Shree Siddharoodha Swamiji Railway Station, Hubballi', pricePerHour:25, totalSlots:220, bookedSlots:164, rating:4.0, reviews:438, amenities:['CCTV','24x7','Security','Restroom','Shuttle'], type:'Covered', distanceKm:1.2, image:'🚉', x:58, y:72, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1500 },
+  { ...hubli, id:'s5', name:'CBT Hubli Parking', area:'CBT', address:'Central Bus Terminal (CBT), Chennamma Circle, Hubballi', pricePerHour:20, totalSlots:160, bookedSlots:160, rating:3.9, reviews:356, amenities:['CCTV','24x7','Security','Restroom'], type:'Basement', distanceKm:0.6, image:'🚌', x:54, y:66, vehicles:['Bike','Car','SUV','Van'], monthlyPass:1200, clearanceM:2.3 },
+  { ...hubli, id:'s6', name:'Deshpande Nagar Parking', area:'Deshpande Nagar', address:'Deshpande Nagar Main Road, Hubballi', pricePerHour:15, totalSlots:60, bookedSlots:31, rating:4.3, reviews:67, amenities:['CCTV','Security','Covered'], type:'Covered', distanceKm:1.8, image:'🌳', x:66, y:74, vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:900 },
+  { ...hubli, id:'s7', name:'Akshay Colony Parking', area:'Akshay Colony', address:'Akshay Colony, near Keshwapur, Hubballi', pricePerHour:10, totalSlots:70, bookedSlots:28, rating:4.4, reviews:52, amenities:['CCTV','Security'], type:'Open', distanceKm:3.1, image:'🏘️', x:72, y:82, vehicles:['Bike','Car','SUV'], monthlyPass:700, clearanceM:3 },
+  { ...hubli, id:'s8', name:'Tarihal Industrial Parking', area:'Tarihal', address:'Tarihal Industrial Area, Hubballi', pricePerHour:15, totalSlots:140, bookedSlots:126, rating:4.0, reviews:88, amenities:['CCTV','24x7','Security','Shuttle'], type:'Open', distanceKm:7.5, image:'🏭', x:88, y:88, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1000, clearanceM:3.2 },
+  // Dharwad — north-west half of the map
+  { ...dharwad, id:'s9', name:'SDMCET Parking', area:'SDMCET', address:'SDM College of Engineering & Technology, Dhavalagiri, Dharwad', pricePerHour:15, totalSlots:150, bookedSlots:92, rating:4.6, reviews:214, amenities:['CCTV','EV charging','Security','Covered','Restroom'], type:'Covered', distanceKm:3.4, image:'🎓', x:30, y:30, vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:900 },
+  { ...dharwad, id:'s10', name:'Jubilee Circle Parking', area:'Jubilee Circle', address:'Jubilee Circle, PB Road, Dharwad', pricePerHour:20, totalSlots:90, bookedSlots:27, rating:4.2, reviews:143, amenities:['CCTV','24x7','Security'], type:'Open', distanceKm:0.5, image:'⭕', x:24, y:42, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1200, clearanceM:3 },
+  { ...dharwad, id:'s11', name:'Court Circle Parking', area:'Court Circle', address:'Court Circle, near District Court, Dharwad', pricePerHour:15, totalSlots:70, bookedSlots:44, rating:4.0, reviews:76, amenities:['CCTV','Security'], type:'Open', distanceKm:0.9, image:'⚖️', x:20, y:36, vehicles:['Bike','Car','SUV'], monthlyPass:900, clearanceM:3 },
+  { ...dharwad, id:'s12', name:'Dharwad Railway Station Parking', area:'Railway Station', address:'Dharwad Railway Station, Station Road, Dharwad', pricePerHour:20, totalSlots:130, bookedSlots:83, rating:4.1, reviews:197, amenities:['CCTV','24x7','Security','Restroom','Shuttle'], type:'Covered', distanceKm:1.6, image:'🚉', x:16, y:48, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1200 },
+  { ...dharwad, id:'s13', name:'Karnatak University Parking', area:'Karnatak University', address:'Karnatak University, Pavate Nagar, Dharwad', pricePerHour:10, totalSlots:180, bookedSlots:96, rating:4.4, reviews:168, amenities:['CCTV','Security','Covered'], type:'Open', distanceKm:4.2, image:'🏛️', x:36, y:18, vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:700, clearanceM:3 },
+  { ...dharwad, id:'s14', name:'Sattur Parking', area:'Sattur', address:'Sattur Colony Main Road, Dharwad', pricePerHour:10, totalSlots:60, bookedSlots:22, rating:4.3, reviews:41, amenities:['CCTV','Security'], type:'Open', distanceKm:5.0, image:'🌿', x:40, y:38, vehicles:['Bike','Car','SUV'], monthlyPass:600, clearanceM:3 },
+  { ...dharwad, id:'s15', name:'Kelgeri Parking', area:'Kelgeri', address:'Kelgeri Main Road, near Kelgeri Lake, Dharwad', pricePerHour:10, totalSlots:80, bookedSlots:35, rating:4.5, reviews:63, amenities:['CCTV','Security','EV charging'], type:'Open', distanceKm:4.6, image:'🏞️', x:10, y:24, vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:600, clearanceM:3 },
+  { ...dharwad, id:'s16', name:'NTTF Dharwad Parking', area:'NTTF', address:'NTTF Dharwad, near Industrial Estate, Dharwad', pricePerHour:15, totalSlots:100, bookedSlots:57, rating:4.2, reviews:79, amenities:['CCTV','Security','Covered','Shuttle'], type:'Covered', distanceKm:5.8, image:'🛠️', x:44, y:12, vehicles:['Bike','Car','SUV','Van'], monthlyPass:900 },
 ]
 export const seedSpots: Spot[] = (rawSeedSpots as Spot[]).map(ensureSpotConfig)
 
@@ -148,13 +161,13 @@ export const seedReviews: Review[] = [
   { id:'r2', spotId:'s1', author:'Rahul M.', rating:4, text:'Clean and secure. Entry gets busy on weekends.', date:'2026-12-08', helpful:6 },
   { id:'r3', spotId:'s2', author:'Ananya K.', rating:5, text:'Valet was quick, wallet payment is super convenient.', date:'2026-12-15', helpful:9 },
   { id:'r4', spotId:'s4', author:'Vikram D.', rating:4, text:'Huge lot, always find a spot near office. Good monthly value.', date:'2026-12-10', helpful:11 },
-  { id:'r5', spotId:'s7', author:'Meera J.', rating:5, text:'Shaded, safe, and the QR entry actually worked first try.', date:'2026-12-16', helpful:8 },
-  { id:'r6', spotId:'s9', author:'Arun P.', rating:4, text:'Best option near Majestic. Huge, follow zone signs.', date:'2026-12-11', helpful:17 },
+  { id:'r5', spotId:'s15', author:'Meera J.', rating:5, text:'Shaded, safe, and the QR entry actually worked first try.', date:'2026-12-16', helpful:8 },
+  { id:'r6', spotId:'s9', author:'Arun P.', rating:4, text:'Best option near CBT Hubli. Huge, follow zone signs.', date:'2026-12-11', helpful:17 },
 ]
 
 export const seedNotices: Notice[] = [
   { id:'n1', icon:'🎉', title:'Welcome to ParkEasy Pro', body:'You earned 100 loyalty points. 100 points = ₹10 off.', date:'2026-12-20', read:false },
-  { id:'n2', icon:'⚡', title:'EV charging live', body:'MG Road and Koramangala now support EV Car bookings.', date:'2026-12-19', read:false },
+  { id:'n2', icon:'⚡', title:'EV charging live', body:'KLE Tech Hubli and SDMCET Dharwad now support EV Car bookings.', date:'2026-12-19', read:false },
 ]
 
 export const available = (s: Spot) => Math.max(0, s.totalSlots - s.bookedSlots - (s.blockedSlots || 0))
@@ -350,7 +363,7 @@ export function slotLayout(s: Spot, vehicle: VehicleType, bookings: Booking[] = 
   const raw = rawAll.filter(x => !edits[x.id]?.deleted)
   const occupied = new Set(raw.filter(x => chosen.has(x.id) || edits[x.id]?.occupied).map(x => x.id))
   const byRank = [...raw].sort((a, b) => slotHash(a.id) - slotHash(b.id))
-  for (const x of byRank) { if (occupied.size >= Math.min(cfg.total, cfg.booked)) break; occupied.add(x.id) }
+  for (const x of byRank) { if (occupied.size >= Math.min(cfg.total, cfg.booked)) break; if (!edits[x.id]?.blocked) occupied.add(x.id) }
   const blocked = new Set<string>(raw.filter(x => edits[x.id]?.blocked && !occupied.has(x.id)).map(x => x.id))
   for (const x of [...byRank].reverse()) {
     if (blocked.size >= cfg.blocked) break
@@ -420,7 +433,9 @@ export const upgradeSpots = (saved: Spot[]): Spot[] => {
   const merged = seedSpots.map(seed => {
     const s = saved.find(x => x.id === seed.id)
     if (!s) return seed
-    const merged = { ...seed, ...s, x: seed.x, y: seed.y } as Spot
+    const merged = { ...seed, ...s, name: seed.name, area: seed.area, city: seed.city,
+      address: seed.address, zone: seed.zone, image: seed.image, x: seed.x, y: seed.y,
+      distanceKm: seed.distanceKm } as Spot
     if (!s.slotConfig) delete (merged as Partial<Spot>).slotConfig
     if (!s.peak) delete (merged as Partial<Spot>).peak
     return ensureSpotConfig(merged)
@@ -431,9 +446,9 @@ export const upgradeSpots = (saved: Spot[]): Spot[] => {
 
 
 // ---- Auth, users, payments (local demo) ----
-export type Role = 'user' | 'admin'
+export type Role = 'user' | 'admin' | 'owner'
 export type PaymentMethod = 'UPI' | 'Card' | 'Wallet'
-export interface User { id: string; name: string; email: string; phone: string; vehicle: string;
+export interface User { id: string; name: string; email: string; phone: string; vehicle: string; vehicles?: string[];
   passwordHash: string; role: Role; active: boolean; wallet: number; points: number;
   favourites: string[]; createdAt: string }
 export interface Payment { id: string; invoiceId: string; userId: string; userName: string;
@@ -442,10 +457,12 @@ export interface Payment { id: string; invoiceId: string; userId: string; userNa
 
 export const hashPassword = (pw: string) => { let h = 5381; for (const c of 'parkeasy:' + pw) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return 'h' + h.toString(36) }
 export const seedUsers: User[] = [
-  { id:'u-demo', name:'Uday Belavadi', email:'user@parkeasy.in', phone:'9876543210', vehicle:'KA 05 MN 1234',
+  { id:'u-demo', name:'Uday Belavadi', email:'user@parkeasy.in', phone:'9876543210', vehicle:'KA 25 MN 1234', vehicles:['KA 25 MN 1234','KA 25 AB 2027'],
     passwordHash: hashPassword('user123'), role:'user', active:true, wallet:500, points:100, favourites:['s1'], createdAt:'2026-12-20' },
-  { id:'u-admin', name:'ParkEasy Admin', email:'admin@parkeasy.in', phone:'9000000000', vehicle:'KA 01 AB 0001',
+  { id:'u-admin', name:'ParkEasy Admin', email:'admin@parkeasy.in', phone:'9000000000', vehicle:'KA 25 AB 0001', vehicles:['KA 25 AB 0001'],
     passwordHash: hashPassword('admin123'), role:'admin', active:true, wallet:1000, points:500, favourites:[], createdAt:'2026-12-20' },
+  { id:'u-owner', name:'Demo Parking Owner', email:'owner@parkeasy.in', phone:'9000000001', vehicle:'KA 25 CD 5555',
+    vehicles:['KA 25 CD 5555'], passwordHash: hashPassword('owner123'), role:'owner', active:true, wallet:2000, points:300, favourites:[], createdAt:'2026-12-20' },
 ]
 export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
 export const validPhone = (p: string) => /^[6-9]\d{9}$/.test(p.replace(/\D/g, '').slice(-10))
@@ -488,3 +505,92 @@ export const slotIdFor = (s: Spot, vehicle: VehicleType, index: number) => `${s.
 export function applySlotEdit(s: Spot, slotId: string, edit: SlotEdit): Spot {
   return { ...s, slotEdits: { ...(s.slotEdits || {}), [slotId]: { ...(s.slotEdits?.[slotId] || {}), ...edit } } }
 }
+
+
+// ---- Hubli-Dharwad helpers: directions, date/time availability, monthly pass,
+// saved plates, owner earnings, photo placeholders, i18n ----
+export const ZONES = ['Hubli', 'Dharwad'] as const
+export const directionsUrl = (s: Spot) =>
+  'https://www.google.com/maps/search/?api=1&query=' +
+  encodeURIComponent(`${s.name}, ${s.address}, ${s.city}, Karnataka`)
+/** Free slots for a vehicle type in a specific date/time window (confirmed
+ * bookings overlapping the window occupy their exact slots). */
+export function availabilityAt(s: Spot, vehicle: VehicleType, bookings: Booking[],
+  date: string, startHour: number, hours: number) {
+  const layout = slotLayout(s, vehicle, bookings, { date, startHour, hours })
+  const free = layout.filter(x => x.status === 'free').length
+  return { free, total: layout.length,
+    occupied: layout.filter(x => x.status === 'occupied').length,
+    blocked: layout.filter(x => x.status === 'blocked').length,
+    available: free > 0 }
+}
+export const hourlyAvailability = (s: Spot, vehicle: VehicleType, bookings: Booking[], date: string) =>
+  Array.from({ length: 24 }, (_, h) => ({ hour: h, ...availabilityAt(s, vehicle, bookings, date, h, 1),
+    perHour: dynamicPrice(s, h, vehicle).perHour, peak: isPeakHour(s, h) }))
+/** Monthly pass price scales with vehicle type; ~40% cheaper than paying hourly daily. */
+export function monthlyPassQuote(s: Spot, vehicle: VehicleType) {
+  const amount = Math.max(300, Math.round(s.monthlyPass * vehicleMultiplier(vehicle) / 50) * 50)
+  const hourlyEquivalent = vehicleBasePrice(s, vehicle) * 8 * 30
+  return { amount, hourlyEquivalent, savings: Math.max(0, hourlyEquivalent - amount),
+    validDays: 30, perDay: Math.round(amount / 30) }
+}
+export const passValidUntil = (startDate: string) => {
+  const d = new Date(startDate + 'T00:00:00'); d.setDate(d.getDate() + 30)
+  return d.toISOString().slice(0, 10)
+}
+export const normalizePlate = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  .replace(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/, '$1 $2 $3 $4').replace(/\s+/g, ' ').trim()
+export const validPlate = (plate: string) =>
+  /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/.test(plate.toUpperCase().trim())
+export function addSavedPlate(plates: string[], plate: string): string[] {
+  const p = normalizePlate(plate)
+  if (!validPlate(p) || plates.map(normalizePlate).includes(p)) return plates
+  return [...plates, p].slice(0, 5)
+}
+export function ownerStats(spots: Spot[], bookings: Booking[], passes: MonthlyPass[], ownerId: string) {
+  const mine = spots.filter(s => s.ownerId === ownerId)
+  const ids = new Set(mine.map(s => s.id))
+  const myBookings = bookings.filter(b => ids.has(b.spotId) && b.status !== 'cancelled')
+  const myPasses = passes.filter(p => ids.has(p.spotId) && p.status === 'active')
+  const bookingEarnings = myBookings.reduce((a, b) => a + b.amount, 0)
+  const passEarnings = myPasses.reduce((a, p) => a + p.amount, 0)
+  return { locations: mine.length, slots: mine.reduce((a, s) => a + s.totalSlots, 0),
+    freeSlots: mine.reduce((a, s) => a + available(s), 0), bookings: myBookings.length,
+    passes: myPasses.length, bookingEarnings, passEarnings,
+    earnings: bookingEarnings + passEarnings,
+    platformFee: Math.round((bookingEarnings + passEarnings) * 0.1),
+    payout: Math.round((bookingEarnings + passEarnings) * 0.9) }
+}
+const GRADIENTS = [
+  'linear-gradient(135deg,#2563eb,#0ea5e9)', 'linear-gradient(135deg,#7c3aed,#db2777)',
+  'linear-gradient(135deg,#059669,#84cc16)', 'linear-gradient(135deg,#d97706,#ef4444)',
+  'linear-gradient(135deg,#0891b2,#2563eb)', 'linear-gradient(135deg,#9333ea,#2563eb)',
+  'linear-gradient(135deg,#0f766e,#22c55e)', 'linear-gradient(135deg,#be123c,#f59e0b)',
+]
+/** Photo placeholder: deterministic gradient + emoji, no external images. */
+export const spotGradient = (s: Spot) => GRADIENTS[slotHash(s.id + s.area) % GRADIENTS.length]
+
+export type Lang = 'en' | 'kn' | 'hi'
+export const LANGS: { id: Lang; label: string }[] = [
+  { id: 'en', label: 'English' }, { id: 'kn', label: 'ಕನ್ನಡ' }, { id: 'hi', label: 'हिन्दी' },
+]
+const STRINGS: Record<string, Record<Lang, string>> = {
+  tagline: { en: 'Smart parking · Hubli–Dharwad', kn: 'ಸ್ಮಾರ್ಟ್ ಪಾರ್ಕಿಂಗ್ · ಹುಬ್ಬಳ್ಳಿ–ಧಾರವಾಡ', hi: 'स्मार्ट पार्किंग · हुबली–धारवाड़' },
+  find: { en: 'Find parking', kn: 'ಪಾರ್ಕಿಂಗ್ ಹುಡುಕಿ', hi: 'पार्किंग खोजें' },
+  dashboard: { en: 'Dashboard', kn: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್', hi: 'डैशबोर्ड' },
+  bookings: { en: 'Bookings', kn: 'ಬುಕಿಂಗ್‌ಗಳು', hi: 'बुकिंग' },
+  payments: { en: 'Payments', kn: 'ಪಾವತಿಗಳು', hi: 'भुगतान' },
+  alerts: { en: 'Alerts', kn: 'ಎಚ್ಚರಿಕೆಗಳು', hi: 'अलर्ट' },
+  login: { en: 'Login / Sign up', kn: 'ಲಾಗಿನ್ / ಸೈನ್ ಅಪ್', hi: 'लॉगिन / साइन अप' },
+  heroTitle: { en: 'Stop circling. Start parking.', kn: 'ಸುತ್ತಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ. ಪಾರ್ಕ್ ಮಾಡಿ.', hi: 'चक्कर लगाना बंद करो। पार्क करो।' },
+  search: { en: 'Search area, zone, amenity… e.g. SDMCET, EV charging', kn: 'ಪ್ರದೇಶ, ವಲಯ ಹುಡುಕಿ… ಉದಾ. SDMCET', hi: 'क्षेत्र, ज़ोन खोजें… जैसे SDMCET' },
+  bookNow: { en: 'Book now', kn: 'ಈಗ ಬುಕ್ ಮಾಡಿ', hi: 'अभी बुक करें' },
+  full: { en: 'Full', kn: 'ಭರ್ತಿ', hi: 'भरा हुआ' },
+  directions: { en: 'Directions', kn: 'ದಾರಿ ತೋರಿಸಿ', hi: 'रास्ता दिखाएँ' },
+  slotsFree: { en: 'slots free', kn: 'ಸ್ಲಾಟ್‌ಗಳು ಖಾಲಿ', hi: 'स्लॉट खाली' },
+  monthlyPass: { en: 'Monthly pass', kn: 'ಮಾಸಿಕ ಪಾಸ್', hi: 'मासिक पास' },
+  owner: { en: 'Owner', kn: 'ಮಾಲೀಕ', hi: 'मालिक' },
+  wallet: { en: 'Wallet', kn: 'ವಾಲೆಟ್', hi: 'वॉलेट' },
+  locations: { en: 'locations', kn: 'ಸ್ಥಳಗಳು', hi: 'स्थान' },
+}
+export const t = (lang: Lang, key: string) => STRINGS[key]?.[lang] || STRINGS[key]?.en || key

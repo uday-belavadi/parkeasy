@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats, vehicleAvailable, vehicleSlots, vehicleBasePrice, createSpot, updateVehicleSlots, isPeakHour, defaultPeak, extensionQuote, applyExtension, bookingEnd, updateVehicleSlots as uvs, slotLayout, recommendSlot, slotMatchesPriority, applySlotEdit, nextSlotIndex, slotIdFor } from './logic'
+import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats, vehicleAvailable, vehicleSlots, vehicleBasePrice, createSpot, updateVehicleSlots, isPeakHour, defaultPeak, extensionQuote, applyExtension, bookingEnd, updateVehicleSlots as uvs, slotLayout, recommendSlot, slotMatchesPriority, applySlotEdit, nextSlotIndex, slotIdFor, directionsUrl, availabilityAt, hourlyAvailability, monthlyPassQuote, passValidUntil, normalizePlate, validPlate, addSavedPlate, ownerStats, spotGradient, t as tr, ZONES } from './logic'
 
 const booking = (over = {}) => ({ id:'b1', code:'PE-ABC123', spotId:'s1', spotName:'x', vehicle:'KA01', vehicleType:'Car' as const, date:'2026-12-21', startHour:10, hours:2, amount:80, baseAmount:80, discount:0, slot:'C1-043', status:'confirmed' as const, createdAt:'', pointsEarned:8, ...over })
 
 describe('ParkEasy logic', () => {
   it('search filters by area', () => {
-    expect(searchSpots(seedSpots,'koramangala',100,false,'price')).toHaveLength(1)
+    expect(searchSpots(seedSpots,'vidyanagar',100,false,'price')).toHaveLength(2)
   })
   it('onlyAvailable hides full lots', () => {
     const out = searchSpots(seedSpots,'',100,true,'price')
@@ -38,7 +38,7 @@ describe('ParkEasy logic', () => {
     expect(q.amount).toBe(q.baseAmount - q.discount); expect(q.pointsEarned).toBe(Math.floor(q.amount/10))
   })
   it('suggestions, codes, QR pattern, loyalty tiers', () => {
-    expect(suggestions(seedSpots,'kora')).toContain('Koramangala')
+    expect(suggestions(seedSpots,'vidya')).toContain('Vidyanagar')
     expect(bookingCode('abc')).toMatch(/^PE-[A-Z0-9]{6}$/)
     expect(qrPattern('PE-ABC123')).toHaveLength(441)
     expect(qrPattern('PE-ABC123')).toEqual(qrPattern('PE-ABC123'))
@@ -53,7 +53,7 @@ describe('ParkEasy logic', () => {
     const oldSpot = { ...seedSpots[0], pricePerHour: 99 } as Record<string, unknown>; delete oldSpot.slotConfig; delete oldSpot.peak
     const old = [oldSpot] as never[]
     const up = upgradeSpots(old)
-    expect(up).toHaveLength(seedSpots.length); expect(up[0].pricePerHour).toBe(99); expect(up[0].zone).toBe('Central')
+    expect(up).toHaveLength(seedSpots.length); expect(up[0].pricePerHour).toBe(99); expect(up[0].zone).toBe('Hubli'); expect(up[0].name).toContain('KLE Tech')
   })
 
   it('auth: demo user and admin login, wrong password rejected', () => {
@@ -90,7 +90,7 @@ describe('ParkEasy logic', () => {
     const cfg = { Bike:{total:20,booked:0,blocked:0,pricePerHour:10}, Car:{total:30,booked:5,blocked:2,pricePerHour:25},
       'EV Car':{total:8,booked:0,blocked:0,pricePerHour:30}, SUV:{total:0,booked:0,blocked:0,pricePerHour:35},
       Van:{total:4,booked:0,blocked:0,pricePerHour:45} }
-    const s = createSpot({name:'New Lot',area:'Rajajinagar',address:'Dr Rajkumar Rd',zone:'West',type:'Covered',
+    const s = createSpot({name:'New Lot',area:'Vidyanagar',address:'Gokul Road',zone:'Hubli',type:'Covered',
       amenities:['CCTV'],slotConfig:cfg,peak:defaultPeak()},'loc-test')
     expect(s.totalSlots).toBe(62); expect(s.vehicles).not.toContain('SUV')
     expect(vehicleAvailable(s,'Car')).toBe(23)
@@ -112,7 +112,7 @@ describe('ParkEasy logic', () => {
   })
 
   it('extend timing: 1/2/4h priced per added hour at vehicle/peak rate', () => {
-    const s = seedSpots[0] // MG Road, Car base 40
+    const s = seedSpots[0] // KLE Tech, Car base 20
     const b = booking({ date:'2026-12-21', startHour:16, hours:1 }) // ends 17:00, peak starts
     const now = new Date('2026-12-21T16:30:00')
     const q1 = extensionQuote(s, b, 1, [b], now), q2 = extensionQuote(s, b, 2, [b], now), q4 = extensionQuote(s, b, 4, [b], now)
@@ -216,5 +216,68 @@ describe('ParkEasy logic', () => {
     expect(layout.find(x=>x.id===vip.id)).toBeUndefined()
     expect(layout).toHaveLength(before)
     expect(nextSlotIndex(s,'Car')).toBe(idx+1)
+  })
+})
+
+describe('Hubli-Dharwad + suggested features', () => {
+  it('16 real Hubli-Dharwad locations, 8 per zone', () => {
+    expect(seedSpots).toHaveLength(16)
+    expect(seedSpots.filter(s=>s.zone==='Hubli')).toHaveLength(8)
+    expect(seedSpots.filter(s=>s.zone==='Dharwad')).toHaveLength(8)
+    expect(ZONES).toEqual(['Hubli','Dharwad'])
+    const names = seedSpots.map(s=>s.name).join(' ')
+    for (const n of ['KLE Tech','Gokul Road','Hubli Railway Station','CBT Hubli','Deshpande Nagar',
+      'Akshay Colony','Tarihal','SDMCET','Jubilee Circle','Court Circle','Dharwad Railway Station',
+      'Karnatak University','Sattur','Kelgeri','NTTF']) expect(names).toContain(n)
+    expect(seedSpots.every(s=>['Hubballi','Dharwad'].includes(s.city))).toBe(true)
+    expect(searchSpots(seedSpots,'',200,false,'distance',{zone:'Dharwad'})).toHaveLength(8)
+    expect(searchSpots(seedSpots,'sdmcet',200,false,'distance')).toHaveLength(1)
+  })
+  it('directions link is a Google Maps query with real address', () => {
+    const url = directionsUrl(seedSpots.find(s=>s.id==='s9')!)
+    expect(url).toContain('google.com/maps/search')
+    expect(decodeURIComponent(url)).toContain('SDMCET')
+    expect(decodeURIComponent(url)).toContain('Dharwad')
+  })
+  it('date/time availability respects overlapping bookings', () => {
+    const s = seedSpots[0]
+    const before = availabilityAt(s,'Car',[],'2026-12-22',10,2)
+    const b = booking({ date:'2026-12-22', startHour:10, hours:2 })
+    const during = availabilityAt(s,'Car',[b],'2026-12-22',11,1)
+    expect(before.free).toBeGreaterThan(0)
+    expect(during.occupied).toBeGreaterThanOrEqual(before.occupied)
+    expect(hourlyAvailability(s,'Car',[],'2026-12-22')).toHaveLength(24)
+    expect(hourlyAvailability(s,'Car',[],'2026-12-22')[9].peak).toBe(true)
+  })
+  it('monthly pass quote, validity, saved plates', () => {
+    const s = seedSpots[0], q = monthlyPassQuote(s,'Car')
+    expect(q.amount).toBe(1200); expect(q.validDays).toBe(30); expect(q.savings).toBeGreaterThan(0)
+    expect(monthlyPassQuote(s,'Bike').amount).toBeLessThan(q.amount)
+    expect(passValidUntil('2026-12-21')).toBe('2027-01-20')
+    expect(normalizePlate('ka25mn1234')).toBe('KA 25 MN 1234')
+    expect(validPlate('KA 25 MN 1234')).toBe(true); expect(validPlate('hello')).toBe(false)
+    expect(addSavedPlate(['KA 25 MN 1234'],'ka25mn1234')).toHaveLength(1)
+    expect(addSavedPlate([],'KA25AB2027')).toEqual(['KA 25 AB 2027'])
+  })
+  it('owner stats: earnings, fee, payout from bookings + passes', () => {
+    const cfg = seedSpots[0].slotConfig
+    const own = createSpot({name:'My Space',area:'Vidyanagar',address:'Vidyanagar, Hubballi',zone:'Hubli',
+      type:'Open',amenities:[],slotConfig:cfg,peak:defaultPeak(),ownerId:'u-owner',ownerName:'Owner'},'own-1')
+    const b = booking({ spotId:'own-1', amount:200 })
+    const pass = { id:'p1', code:'PE-PASS1', userId:'u-demo', userName:'Uday', spotId:'own-1',
+      spotName:'My Space', vehicle:'KA 25 MN 1234', vehicleType:'Car' as const,
+      startDate:'2026-12-21', validUntil:'2027-01-20', amount:1000, status:'active' as const }
+    const os = ownerStats([own],[b],[pass],'u-owner')
+    expect(os.locations).toBe(1); expect(os.earnings).toBe(1200)
+    expect(os.platformFee).toBe(120); expect(os.payout).toBe(1080)
+    expect(authenticate(seedUsers,'owner@parkeasy.in','owner123')?.role).toBe('owner')
+  })
+  it('photo placeholder gradient + Kannada/Hindi/English strings', () => {
+    expect(spotGradient(seedSpots[0])).toContain('linear-gradient')
+    expect(spotGradient(seedSpots[0])).toBe(spotGradient(seedSpots[0]))
+    expect(tr('en','bookNow')).toBe('Book now')
+    expect(tr('kn','bookNow')).toContain('ಬುಕ್')
+    expect(tr('hi','bookNow')).toContain('बुक')
+    expect(tr('kn','tagline')).toContain('ಹುಬ್ಬಳ್ಳಿ')
   })
 })

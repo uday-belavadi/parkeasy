@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats, vehicleAvailable, vehicleSlots, vehicleBasePrice, createSpot, updateVehicleSlots, isPeakHour, defaultPeak, extensionQuote, applyExtension, bookingEnd, updateVehicleSlots as uvs } from './logic'
+import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats, vehicleAvailable, vehicleSlots, vehicleBasePrice, createSpot, updateVehicleSlots, isPeakHour, defaultPeak, extensionQuote, applyExtension, bookingEnd, updateVehicleSlots as uvs, slotLayout, recommendSlot, slotMatchesPriority, applySlotEdit, nextSlotIndex, slotIdFor } from './logic'
 
 const booking = (over = {}) => ({ id:'b1', code:'PE-ABC123', spotId:'s1', spotName:'x', vehicle:'KA01', vehicleType:'Car' as const, date:'2026-12-21', startHour:10, hours:2, amount:80, baseAmount:80, discount:0, slot:'C1-043', status:'confirmed' as const, createdAt:'', pointsEarned:8, ...over })
 
@@ -149,5 +149,72 @@ describe('ParkEasy logic', () => {
     const late = booking({ spotId:s.id, date:'2026-12-21', startHour:22, hours:1 })
     const q = extensionQuote(s, late, 2, [late], new Date('2026-12-21T22:30:00'))
     expect(q.ok).toBe(true); expect(q.newEnd.getDate()).toBe(22); expect(q.breakdown[1].hour).toBe(0)
+  })
+
+  it('slot selection: layout status counts + attributes per vehicle pool', () => {
+    const s = seedSpots[0], cfg = vehicleSlots(s, 'Car')
+    const layout = slotLayout(s, 'Car')
+    expect(layout).toHaveLength(cfg.total)
+    expect(layout.filter(x=>x.status==='occupied')).toHaveLength(cfg.booked)
+    expect(layout.filter(x=>x.status==='blocked')).toHaveLength(cfg.blocked)
+    expect(layout.filter(x=>x.status==='free')).toHaveLength(vehicleAvailable(s,'Car'))
+    expect(layout[0].attributes.join(' ')).toContain('Ground floor')
+    expect(layout.some(x=>x.evCharger)).toBe(true)
+    expect(layout.every(x=>x.label.length>3 && x.entryDistanceM>0)).toBe(true)
+    // bike pool is separate with its own labels
+    expect(slotLayout(s,'Bike')[0].label).not.toBe(layout[0].label)
+  })
+  it('slot priority: nearest/cheapest/EV/covered/ground recommendations', () => {
+    const s = seedSpots[0], layout = slotLayout(s, 'Car')
+    const free = layout.filter(x=>x.status==='free')
+    expect(recommendSlot(layout,'nearest')!.entryDistanceM)
+      .toBe(Math.min(...free.map(x=>x.entryDistanceM)))
+    expect(recommendSlot(layout,'cheapest')!.premiumPerHour)
+      .toBe(Math.min(...free.map(x=>x.premiumPerHour)))
+    expect(recommendSlot(layout,'ev')!.evCharger).toBe(true)
+    expect(recommendSlot(layout,'covered')!.covered).toBe(true)
+    expect(recommendSlot(layout,'ground')!.groundFloor).toBe(true)
+    expect(recommendSlot(layout,'recommended')!.status).toBe('free')
+    expect(slotMatchesPriority(recommendSlot(layout,'ev')!, 'ev')).toBe(true)
+    // no matching free slot -> null, not a fake recommendation
+    const noEv = layout.map(x=>({ ...x, evCharger:false }))
+    expect(recommendSlot(noEv,'ev')).toBeNull()
+  })
+  it('selected slot is occupied for overlapping bookings, free otherwise; premium in quote', () => {
+    const s = seedSpots[0]
+    const rec = recommendSlot(slotLayout(s,'Car'),'nearest')!
+    const b = booking({ slot: rec.label, slotId: rec.id, slotPriority:'nearest' as const,
+      slotAttributes: rec.attributes, slotPremiumPerHour: rec.premiumPerHour, date:'2026-12-21', startHour:10, hours:2 })
+    const during = slotLayout(s,'Car',[b],{date:'2026-12-21',startHour:11,hours:1})
+    expect(during.find(x=>x.id===rec.id)!.status).toBe('occupied')
+    expect(during.find(x=>x.id===rec.id)!.bookedByCode).toBe(b.code)
+    const after = slotLayout(s,'Car',[b],{date:'2026-12-21',startHour:14,hours:1})
+    // pool booked count still applies, but this slot is no longer tied to the booking
+    expect(after.find(x=>x.id===rec.id)!.bookedByCode).toBeUndefined()
+    const q0 = priceQuote(s,14,2,'Car',0,0), q1 = priceQuote(s,14,2,'Car',0,5)
+    expect(q1.perHour).toBe(q0.perHour+5); expect(q1.amount).toBeGreaterThan(q0.amount)
+  })
+  it('admin slot edits: create in empty space, edit attributes, block, delete', () => {
+    let s = seedSpots[2]
+    const before = vehicleSlots(s,'Car').total
+    const idx = nextSlotIndex(s,'Car')
+    s = applySlotEdit(s, slotIdFor(s,'Car',idx), { label:'VIP-1', premiumPerHour:20, evCharger:true, covered:true, nearEntry:true })
+    s = uvs(s,'Car',{ total: before+1 })
+    let layout = slotLayout(s,'Car')
+    const vip = layout.find(x=>x.label==='VIP-1')!
+    expect(vip).toBeDefined(); expect(vip.premiumPerHour).toBe(20); expect(vip.evCharger).toBe(true)
+    expect(layout).toHaveLength(before+1)
+    // block it (pool blocked count +1) -> status blocked, not recommendable
+    s = applySlotEdit(s, vip.id, { blocked:true })
+    s = uvs(s,'Car',{ blocked: vehicleSlots(s,'Car').blocked+1 })
+    layout = slotLayout(s,'Car')
+    expect(layout.find(x=>x.id===vip.id)!.status).toBe('blocked')
+    // delete it -> gone, total back down, next index moves past the deleted slot
+    s = applySlotEdit(s, vip.id, { deleted:true, blocked:false })
+    s = uvs(s,'Car',{ total: vehicleSlots(s,'Car').total-1, blocked: vehicleSlots(s,'Car').blocked-1 })
+    layout = slotLayout(s,'Car')
+    expect(layout.find(x=>x.id===vip.id)).toBeUndefined()
+    expect(layout).toHaveLength(before)
+    expect(nextSlotIndex(s,'Car')).toBe(idx+1)
   })
 })

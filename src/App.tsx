@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd } from './logic'
+import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd, SlotPriority, SLOT_PRIORITIES, slotLayout, recommendSlot, slotMatchesPriority, slotPriorityLabel, applySlotEdit, nextSlotIndex, slotIdFor, SiteSettings, defaultSettings, ParkingSlot } from './logic'
 
 function load<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem('parkeasy:' + key); return v ? JSON.parse(v) : fallback } catch { return fallback }
@@ -33,6 +33,8 @@ export default function App() {
   const [vehicle, setVehicle] = useState('KA 05 MN 1234'); const [vehicleType, setVehicleType] = useState<VehicleType>('Car')
   const [date, setDate] = useState(today()); const [startHour, setStartHour] = useState(10); const [hours, setHours] = useState(2)
   const [redeem, setRedeem] = useState(false)
+  const [slotPriority, setSlotPriority] = useState<SlotPriority>('recommended')
+  const [selectedSlotId, setSelectedSlotId] = useState('')
   const [reviewRating, setReviewRating] = useState(5); const [reviewText, setReviewText] = useState('')
   const [topup, setTopup] = useState(200); const [bookingTab, setBookingTab] = useState<'upcoming' | 'past' | 'cancelled'>('upcoming')
   const [adminSpot, setAdminSpot] = useState('s1'); const [slotCols, setSlotCols] = useState(10)
@@ -47,7 +49,13 @@ export default function App() {
   const [otpStep, setOtpStep] = useState(false); const [otpInput, setOtpInput] = useState(''); const [otpCode, setOtpCode] = useState('')
   const [invoice, setInvoice] = useState<Payment | null>(null)
   const [extendFor, setExtendFor] = useState<Booking | null>(null); const [extendHours, setExtendHours] = useState<number>(1)
-  const [adminTab, setAdminTab] = useState<'overview'|'locations'|'bookings'|'users'|'payments'>('overview')
+  const [adminTab, setAdminTab] = useState<'overview'|'locations'|'bookings'|'users'|'payments'|'settings'>('overview')
+  const [settings, setSettings] = useState<SiteSettings>(() => ({ ...defaultSettings(), ...load('settings', {}) }))
+  const [slotEditor, setSlotEditor] = useState<null | { isNew: boolean; offset: number; slotId: string;
+    vehicle: VehicleType; label: string; premiumPerHour: number; evCharger: boolean; covered: boolean;
+    cctv: boolean; wide: boolean; nearEntry: boolean; status: 'free'|'blocked'|'occupied' }>(null)
+  const [locForm, setLocForm] = useState({ name:'', area:'', address:'', zone:'Central', type:'Covered' as Spot['type'],
+    image:'🅿️', distanceKm:2, monthlyPass:2500, amenities:'' })
   const [profile, setProfile] = useState({ name:'', phone:'', vehicle:'' })
   const blankCfg = (): Record<VehicleType, VehicleSlotConfig> => ({
     Bike:{total:30,booked:0,blocked:0,pricePerHour:15}, Car:{total:50,booked:0,blocked:0,pricePerHour:30},
@@ -72,6 +80,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('parkeasy:helped', JSON.stringify(helped)) }, [helped])
   useEffect(() => { localStorage.setItem('parkeasy:users', JSON.stringify(users)) }, [users])
   useEffect(() => { localStorage.setItem('parkeasy:session', JSON.stringify(sessionId)) }, [sessionId])
+   useEffect(() => { localStorage.setItem('parkeasy:settings', JSON.stringify(settings)) }, [settings])
   useEffect(() => { localStorage.setItem('parkeasy:payments', JSON.stringify(payments)) }, [payments])
   useEffect(() => { if (currentUser) { setWallet(currentUser.wallet); setPoints(currentUser.points); setFavourites(currentUser.favourites); setVehicle(currentUser.vehicle); setProfile({name:currentUser.name, phone:currentUser.phone, vehicle:currentUser.vehicle}) } }, [sessionId]) // eslint-disable-line
   useEffect(() => { if (sessionId) setUsers(us => us.map(u => u.id===sessionId ? {...u, wallet, points, favourites} : u)) }, [wallet, points, favourites]) // eslint-disable-line
@@ -85,7 +94,11 @@ export default function App() {
   const tier = loyaltyTier(points)
   const unread = notices.filter(n => !n.read).length
   const spotReviews = selected ? reviews.filter(r => r.spotId === selected.id) : []
-  const quote = selected ? priceQuote(selected, startHour, hours, vehicleType, redeem ? points : 0) : null
+  const slotOptions = useMemo(() => selected ? slotLayout(selected, vehicleType, bookings, { date, startHour, hours }) : [],
+    [selected, vehicleType, bookings, date, startHour, hours])
+  const recommendedSlot = useMemo(() => recommendSlot(slotOptions, slotPriority), [slotOptions, slotPriority])
+  const chosenSlot = slotOptions.find(x => x.id === selectedSlotId && x.status === 'free') || recommendedSlot
+  const quote = selected ? priceQuote(selected, startHour, hours, vehicleType, redeem ? points : 0, chosenSlot?.premiumPerHour || 0) : null
   const zones = [...new Set(spots.map(s => s.zone))]
 
   function notify(icon: string, title: string, body: string) {
@@ -95,6 +108,17 @@ export default function App() {
     const on = favourites.includes(id)
     setFavourites(on ? favourites.filter(f => f !== id) : [...favourites, id])
     setToast(on ? `Removed ${name} from favourites` : `❤️ ${name} saved to favourites`)
+  }
+  function openSpot(spot: Spot) {
+    setSelected(spot); setSlotPriority('recommended'); setSelectedSlotId('')
+    const firstFree = VEHICLES.find(v => vehicleAvailable(spot, v.type) > 0)
+    if (firstFree && vehicleAvailable(spot, vehicleType) <= 0) setVehicleType(firstFree.type)
+  }
+  function choosePriority(p: SlotPriority) {
+    setSlotPriority(p)
+    const rec = recommendSlot(slotOptions, p)
+    setSelectedSlotId(rec?.id || '')
+    if (!rec) setToast(`❌ No free ${slotPriorityLabel(p)} slot for ${vehicleType} here — pick another priority or slot`)
   }
   function requireLogin(): boolean {
     if (currentUser) return true
@@ -122,13 +146,15 @@ export default function App() {
   }
   function logout() { setSessionId(''); setView('home'); setToast('Logged out') }
   function book() {
+    if (settings.maintenance) { setToast(`🛠️ ${settings.maintenanceMessage}`); return }
     if (!requireLogin()) return
     if (!selected || !quote || !currentUser) return
     if (vehicleSlots(selected, vehicleType).total <= 0) { setToast(`❌ ${selected.name} has no ${vehicleType} slots`); return }
     if (vehicleAvailable(selected, vehicleType) <= 0) { setToast(`❌ ${vehicleType} slots full at ${selected.name} — try another vehicle type`); return }
     if (!vehicle.trim()) { setToast('❌ Enter vehicle number'); return }
+    if (!chosenSlot) { setToast(`❌ No free ${slotPriorityLabel(slotPriority)} slot — choose another priority/slot`); return }
     setPayMethod(wallet >= quote.amount ? 'Wallet' : 'UPI'); setOtpStep(false); setOtpInput('')
-    setCheckout({ kind:'booking', amount: quote.amount, label: `Parking · ${selected.name}` })
+    setCheckout({ kind:'booking', amount: quote.amount, label: `Parking · ${selected.name} · slot ${chosenSlot.label}` })
   }
   function validatePayment(): boolean {
     if (!checkout || !currentUser) return false
@@ -150,17 +176,23 @@ export default function App() {
     const detail = payMethod === 'UPI' ? payForm.upi : payMethod === 'Card' ? maskCard(payForm.card) : 'ParkEasy wallet'
     let bookingCodeMade = ''
     if (checkout.kind === 'booking' && selected && quote) {
+      const liveSpot = spots.find(x => x.id === selected.id) || selected
+      const liveSlot = slotLayout(liveSpot, vehicleType, bookings, { date, startHour, hours })
+        .find(x => x.id === chosenSlot?.id)
+      if (!liveSlot || liveSlot.status !== 'free') {
+        setToast('❌ That slot was just taken — please pick another slot'); setCheckout(null); setOtpStep(false); return }
       const id = uid(); bookingCodeMade = bookingCode(id + selected.id)
       const b: Booking = { id, code: bookingCodeMade, spotId: selected.id, spotName: selected.name,
         vehicle: vehicle.toUpperCase(), vehicleType, date, startHour, hours, amount: quote.amount,
-        baseAmount: quote.baseAmount, discount: quote.discount, slot: assignSlot(selected, bookings, vehicleType),
+        baseAmount: quote.baseAmount, discount: quote.discount, slot: liveSlot.label, slotId: liveSlot.id,
+        slotPriority, slotAttributes: liveSlot.attributes, slotPremiumPerHour: liveSlot.premiumPerHour,
         status: 'confirmed', createdAt: new Date().toISOString(), pointsEarned: quote.pointsEarned,
         userId: currentUser.id, userName: currentUser.name, paymentId: pid, paymentMethod: payMethod }
       const pointsUsed = redeem ? Math.floor(quote.pointsDiscount / 10) * 100 : 0
       setBookings([b, ...bookings]); setPoints(points - pointsUsed + quote.pointsEarned)
       if (payMethod === 'Wallet') setWallet(wallet - quote.amount)
       setSpots(spots.map(s => s.id === selected.id ? updateVehicleSlots(s, vehicleType, { booked: vehicleSlots(s, vehicleType).booked + 1 }) : s))
-      notify('🎟️', 'Booking confirmed', `${selected.name}, slot ${b.slot}, ${date} ${startHour}:00. Invoice ${inv}.`)
+      notify('🎟️', 'Booking confirmed', `${selected.name}, your slot ${b.slot} (${slotPriorityLabel(slotPriority)}), ${date} ${startHour}:00. Invoice ${inv}.`)
       setSelected(null); setPass(b)
     } else if (checkout.kind === 'topup') {
       const cashback = checkout.amount >= 500 ? Math.round(checkout.amount * 0.05) : 0
@@ -217,6 +249,7 @@ export default function App() {
     setExtendFor(null)
     setCheckout({ kind:'extend', amount: q.amount, label: `Extend ${live.code} +${extendHours}h · ${live.spotName}`, booking: live, extendHours })
   }
+  const slotDetail = (b: Booking) => b.slotAttributes?.length ? ` · ${slotPriorityLabel(b.slotPriority)} · ${b.slotAttributes.join(' · ')}` : ''
   const endLabel = (b: Booking) => bookingEnd(b).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' })
   function addReview() {
     if (!selected || !reviewText.trim()) { setToast('Write a short review first'); return }
@@ -238,6 +271,75 @@ export default function App() {
     setSpots(spots.map(x => x.id === admin.id ? updateVehicleSlots(x, v, patch) : x))
   const patchAdminPeak = (patch: Partial<PeakConfig>) =>
     setSpots(spots.map(x => x.id === admin.id ? ensureSpotConfig({ ...x, peak: { ...x.peak, ...patch } }) : x))
+  
+  function saveLocationEdit() {
+    if (!locForm.name.trim() || !locForm.address.trim()) { setToast('❌ Location name and address required'); return }
+    setSpots(spots.map(x => x.id === admin.id ? { ...x, ...locForm, name: locForm.name.trim(),
+      area: locForm.area.trim() || locForm.name.trim(), address: locForm.address.trim(),
+      amenities: locForm.amenities.split(',').map(a => a.trim()).filter(Boolean) } : x))
+    setToast(`✅ Location updated: ${locForm.name}`)
+  }
+  function deleteLocation() {
+    if (!window.confirm(`Delete location "${admin.name}"? Existing bookings stay in history.`)) return
+    const rest = spots.filter(x => x.id !== admin.id)
+    setSpots(rest); if (rest[0]) setAdminSpot(rest[0].id)
+    setToast(`🗑️ Deleted location ${admin.name}`)
+  }
+  function openNewSlot(offset: number) {
+    const idx = nextSlotIndex(admin, adminVehicle) + offset
+    setSlotEditor({ isNew: true, offset, slotId: slotIdFor(admin, adminVehicle, idx), vehicle: adminVehicle,
+      label: '', premiumPerHour: 0, evCharger: adminVehicle === 'EV Car', covered: admin.type !== 'Open',
+      cctv: admin.amenities.includes('CCTV'), wide: false, nearEntry: false, status: 'free' })
+  }
+  function openEditSlot(slot: ParkingSlot) {
+    setSlotEditor({ isNew: false, offset: 0, slotId: slot.id, vehicle: adminVehicle, label: slot.label,
+      premiumPerHour: slot.premiumPerHour, evCharger: slot.evCharger, covered: slot.covered, cctv: slot.cctv,
+      wide: slot.wide, nearEntry: slot.nearEntry,
+      status: slot.status === 'free' ? 'free' : slot.status })
+  }
+  function saveSlotEditor() {
+    if (!slotEditor) return
+    const ed = slotEditor
+    const edit = { label: ed.label.trim() || undefined, premiumPerHour: ed.premiumPerHour,
+      evCharger: ed.evCharger, covered: ed.covered, cctv: ed.cctv, wide: ed.wide, nearEntry: ed.nearEntry,
+      blocked: ed.status === 'blocked', occupied: ed.status === 'occupied', deleted: false }
+    if (ed.isNew) {
+      const idx = nextSlotIndex(admin, ed.vehicle) + ed.offset
+      const slotId = slotIdFor(admin, ed.vehicle, idx)
+      const deleted = Object.entries(admin.slotEdits || {})
+        .filter(([id, e]) => e.deleted && id.startsWith(`${admin.id}:${ed.vehicle}:`)).length
+      const newTotal = idx + 1 - deleted
+      const cfg = vehicleSlots(admin, ed.vehicle)
+      let spot = applySlotEdit(admin, slotId, edit)
+      spot = updateVehicleSlots(spot, ed.vehicle, { total: newTotal,
+        booked: cfg.booked + (ed.status === 'occupied' ? 1 : 0),
+        blocked: cfg.blocked + (ed.status === 'blocked' ? 1 : 0) })
+      setSpots(spots.map(x => x.id === admin.id ? spot : x)); setAdminVehicle(ed.vehicle)
+      setToast(`✅ Slot added in empty space: ${ed.label.trim() || slotId} (${ed.vehicle})`)
+    } else {
+      const cur = slotLayout(admin, ed.vehicle, bookings).find(x => x.id === ed.slotId)
+      const cfg = vehicleSlots(admin, ed.vehicle)
+      let spot = applySlotEdit(admin, ed.slotId, edit)
+      spot = updateVehicleSlots(spot, ed.vehicle, {
+        booked: cfg.booked + (ed.status === 'occupied' ? 1 : 0) - (cur?.status === 'occupied' ? 1 : 0),
+        blocked: cfg.blocked + (ed.status === 'blocked' ? 1 : 0) - (cur?.status === 'blocked' ? 1 : 0) })
+      setSpots(spots.map(x => x.id === admin.id ? spot : x))
+      setToast(`✅ Slot updated: ${ed.label || ed.slotId}`)
+    }
+    setSlotEditor(null)
+  }
+  function deleteSlot() {
+    if (!slotEditor || slotEditor.isNew) return
+    if (!window.confirm(`Delete slot ${slotEditor.label}?`)) return
+    const cur = slotLayout(admin, slotEditor.vehicle, bookings).find(x => x.id === slotEditor.slotId)
+    const cfg = vehicleSlots(admin, slotEditor.vehicle)
+    let spot = applySlotEdit(admin, slotEditor.slotId, { deleted: true, blocked: false, occupied: false })
+    spot = updateVehicleSlots(spot, slotEditor.vehicle, { total: Math.max(0, cfg.total - 1),
+      booked: cfg.booked - (cur?.status === 'occupied' ? 1 : 0),
+      blocked: cfg.blocked - (cur?.status === 'blocked' ? 1 : 0) })
+    setSpots(spots.map(x => x.id === admin.id ? spot : x)); setSlotEditor(null)
+    setToast(`🗑️ Slot deleted: ${slotEditor.label}`)
+  }
   function resetDemo() {
     localStorage.clear(); setSpots(seedSpots); setBookings([]); setReviews(seedReviews); setWallet(500); setPoints(100)
     setFavourites([]); setNotices(seedNotices); setHelped([])
@@ -248,6 +350,9 @@ export default function App() {
     : bookingTab === 'past' ? b.status === 'completed' || (b.status === 'confirmed' && b.date < today())
     : b.status === 'confirmed' && b.date >= today())
   const admin = spots.find(s => s.id === adminSpot) || spots[0]
+  useEffect(() => { if (admin) setLocForm({ name: admin.name, area: admin.area, address: admin.address,
+    zone: admin.zone, type: admin.type, image: admin.image, distanceKm: admin.distanceKm,
+    monthlyPass: admin.monthlyPass, amenities: admin.amenities.join(', ') }) }, [adminSpot]) // eslint-disable-line
   const maxDay = Math.max(1, ...stats.byDay.map(d => d.amount))
   const maxHour = Math.max(1, ...stats.byHour)
 
@@ -271,6 +376,9 @@ export default function App() {
     </header>
     {toast && <div className="toast">{toast}</div>}
 
+    {(settings.announcement || settings.maintenance) && <div className="banner">
+      {settings.maintenance ? `🛠️ ${settings.maintenanceMessage}` : `📢 ${settings.announcement}`}
+      {settings.supportEmail ? <span> · Support: {settings.supportEmail}</span> : null}</div>}
     {view === 'home' && <>
       <section className="hero">
         <h1>Stop circling.<br />Start parking.</h1>
@@ -322,7 +430,7 @@ export default function App() {
           <span className="you" style={{ left: '44%', top: '46%' }} title="You are here">📍</span>
           {results.map(s => <button key={s.id} className={available(s) > 0 ? 'pin' : 'pin full'}
             style={{ left: s.x + '%', top: s.y + '%' }} title={`${s.name} — ${available(s)} free`}
-            onClick={() => setSelected(s)}>{s.image}<small>{available(s)}</small></button>)}
+            onClick={() => openSpot(s)}>{s.image}<small>{available(s)}</small></button>)}
         </div>
         <p className="muted mapnote">Tap a pin to book. Number = slots free. 🔴 full · 📍 you</p>
       </section>}
@@ -343,7 +451,7 @@ export default function App() {
           <p className="muted">{occupancy(s)}% occupied · {s.bookedSlots}/{s.totalSlots} slots{s.blockedSlots ? ` · ${s.blockedSlots} blocked` : ''}</p>
           <div className="cardfoot"><div><strong>{inr(dyn.perHour)}<small>/hr now</small></strong>
             <small className="dyn">{vehicleF || 'Car'} · {dyn.reason} · base {inr(dyn.basePerHour)}/hr · monthly {inr(s.monthlyPass)}</small></div>
-            <button className="primary" disabled={av === 0} onClick={() => { setSelected(s); if (vehicleF) setVehicleType(vehicleF) }}>{av === 0 ? 'Full' : 'Book now'}</button></div>
+            <button className="primary" disabled={av === 0} onClick={() => { openSpot(s); if (vehicleF) setVehicleType(vehicleF) }}>{av === 0 ? 'Full' : 'Book now'}</button></div>
         </article> })}
         {results.length === 0 && <p className="empty">No spots match these filters. Try widening price or clearing a filter.</p>}
       </main>
@@ -355,7 +463,7 @@ export default function App() {
       {shownBookings.length === 0 && <p className="empty">Nothing here yet. <button className="link" onClick={() => setView('home')}>Find parking →</button></p>}
       {shownBookings.map(b => <article key={b.id} className="rowcard">
         <div className="grow"><strong>{b.spotName}</strong> <span className="badge blue">{b.code}</span>
-          <p className="muted">{VEHICLES.find(v => v.type === b.vehicleType)?.icon} {b.vehicle} · slot <b>{b.slot}</b> · {b.date} · {b.startHour}:00 → ends {endLabel(b)} ({b.hours}h{b.extensions?.length ? `, extended +${b.extensions.reduce((a,e)=>a+e.hours,0)}h` : ''}) · {inr(b.amount)}{b.discount ? ` (saved ${inr(b.discount)})` : ''} · +{b.pointsEarned} pts</p></div>
+          <p className="muted">{VEHICLES.find(v => v.type === b.vehicleType)?.icon} {b.vehicle} · slot <b>{b.slot}</b>{slotDetail(b)} · {b.date} · {b.startHour}:00 → ends {endLabel(b)} ({b.hours}h{b.extensions?.length ? `, extended +${b.extensions.reduce((a,e)=>a+e.hours,0)}h` : ''}) · {inr(b.amount)}{b.discount ? ` (saved ${inr(b.discount)})` : ''} · +{b.pointsEarned} pts</p></div>
         <span className={b.status === 'confirmed' ? 'badge green' : 'badge red'}>{b.status}</span>
         {b.status === 'confirmed' && <>
           <button onClick={() => setPass(b)}>📱 Entry pass</button>
@@ -399,7 +507,7 @@ export default function App() {
       <h3>Upcoming bookings</h3>
       {bookings.filter(b=>b.userId===currentUser.id && b.status==='confirmed').slice(0,5).map(b =>
         <article key={b.id} className="rowcard"><div className="grow"><strong>{b.spotName}</strong>
-          <p className="muted">{b.code} · slot {b.slot} · {b.date} {b.startHour}:00 → ends {endLabel(b)} · {b.hours}h · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
+          <p className="muted">{b.code} · slot {b.slot}{slotDetail(b)} · {b.date} {b.startHour}:00 → ends {endLabel(b)} · {b.hours}h · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
           <button onClick={() => setPass(b)}>📱 Pass</button>
           <button className="primary" onClick={() => extend(b)}>⏰ Extend time</button></article>)}
       {bookings.filter(b=>b.userId===currentUser.id && b.status==='confirmed').length===0 && <p className="empty">No active bookings yet.</p>}
@@ -407,7 +515,7 @@ export default function App() {
       {spots.filter(s=>favourites.includes(s.id)).map(s =>
         <article key={s.id} className="rowcard"><div className="grow"><strong>{s.image} {s.name}</strong>
           <p className="muted">{s.area} · {available(s)} free · Car {inr(dynamicPrice(s, new Date().getHours(), 'Car').perHour)}/hr now</p></div>
-          <button className="primary" onClick={() => setSelected(s)}>Book</button></article>)}
+          <button className="primary" onClick={() => openSpot(s)}>Book</button></article>)}
       {favourites.length===0 && <p className="muted">Tap 🤍 on any location to save it here.</p>}
       <h3>👤 Profile</h3>
       <div className="form">
@@ -448,7 +556,7 @@ export default function App() {
     </main>}
 
     {view === 'admin' && isAdmin && <main className="page wide"><h2>🛠️ Admin dashboard</h2>
-      <div className="topup">{(['overview','locations','bookings','users','payments'] as const).map(tab => <button key={tab} className={adminTab===tab?'chip active':'chip'} onClick={()=>setAdminTab(tab)}>{tab[0].toUpperCase()+tab.slice(1)}</button>)}</div>
+      <div className="topup">{(['overview','locations','bookings','users','payments','settings'] as const).map(tab => <button key={tab} className={adminTab===tab?'chip active':'chip'} onClick={()=>setAdminTab(tab)}>{tab[0].toUpperCase()+tab.slice(1)}</button>)}</div>
       <div className="stats">
         <div><strong>{stats.totalSpots}</strong><small>Locations</small></div>
         <div><strong>{stats.occupied}/{stats.totalSlots}</strong><small>Slots occupied ({stats.occupancyPct}%)</small></div>
@@ -540,6 +648,22 @@ export default function App() {
             <b>{inr(d.perHour)}{d.peak?' 🔥':''}</b>
           </div> })}
       </div>
+
+      <h4>Edit location details</h4>
+      <div className="form">
+        <label>Name<input value={locForm.name} onChange={e=>setLocForm({...locForm,name:e.target.value})} /></label>
+        <label>Area<input value={locForm.area} onChange={e=>setLocForm({...locForm,area:e.target.value})} /></label>
+        <label className="grow">Address<input value={locForm.address} onChange={e=>setLocForm({...locForm,address:e.target.value})} /></label>
+        <label>Zone<input value={locForm.zone} onChange={e=>setLocForm({...locForm,zone:e.target.value})} /></label>
+        <label>Type<select value={locForm.type} onChange={e=>setLocForm({...locForm,type:e.target.value as Spot['type']})}>
+          <option>Covered</option><option>Open</option><option>Basement</option></select></label>
+        <label>Icon<input value={locForm.image} onChange={e=>setLocForm({...locForm,image:e.target.value})} /></label>
+        <label>Distance km<input type="number" min={0} step={0.1} value={locForm.distanceKm} onChange={e=>setLocForm({...locForm,distanceKm:+e.target.value||0})} /></label>
+        <label>Monthly pass ₹<input type="number" min={0} step={100} value={locForm.monthlyPass} onChange={e=>setLocForm({...locForm,monthlyPass:+e.target.value||0})} /></label>
+        <label className="grow">Amenities (comma separated)<input value={locForm.amenities} onChange={e=>setLocForm({...locForm,amenities:e.target.value})} /></label>
+      </div>
+      <div className="topup"><button className="primary" onClick={saveLocationEdit}>💾 Save location</button>
+        <button className="danger" onClick={deleteLocation}>🗑️ Delete this location</button></div>
       <h4>⏰ Peak timing for {admin.name} <span className="muted">(same surge users see)</span></h4>
       <div className="form">
         <label className="check"><input type="checkbox" checked={admin.peak.enabled} onChange={e=>patchAdminPeak({enabled:e.target.checked})} /> Peak pricing on</label>
@@ -556,20 +680,52 @@ export default function App() {
       <div className="vehicles">{VEHICLE_TYPES.map(v =>
         <button key={v} className={adminVehicle===v?'chip active':'chip'} onClick={()=>setAdminVehicle(v)}>
           {VEHICLES.find(x=>x.type===v)?.icon} {v} ({vehicleAvailable(admin,v)} free)</button>)}</div>
-      {(() => { const c = vehicleSlots(admin, adminVehicle); const shown = Math.min(120, c.total)
+      {(() => { const c = vehicleSlots(admin, adminVehicle)
+        const layout = slotLayout(admin, adminVehicle, bookings)
+        const shown = Math.min(120, layout.length)
         return <>
-      <p className="muted">🟩 free · 🟥 occupied · ⬛ blocked. Click free/blocked to toggle maintenance. Showing {shown} of {c.total} {adminVehicle} slots.</p>
+      <p className="muted">🟩 free · 🟥 occupied · ⬛ blocked. Click a slot to edit/block/delete it, or click an empty ＋ cell to create a new slot there. Showing {shown} of {c.total} {adminVehicle} slots — hover a slot for its attributes; slots chosen by users show their booking code.</p>
       <div className="slotgrid" style={{ gridTemplateColumns: `repeat(${slotCols}, 1fr)` }}>
-        {Array.from({ length: shown }).map((_, i) => {
-          const taken = c.total ? i < Math.round(c.booked / c.total * shown) : false
-          const blocked = !taken && c.blocked > 0 && i >= shown - Math.round(c.blocked / c.total * shown)
-          return <button key={i} className={taken ? 'slotcell taken' : blocked ? 'slotcell blocked' : 'slotcell'}
-            title={taken ? 'Occupied' : blocked ? 'Blocked — click to unblock' : 'Free — click to block'}
-            onClick={() => { if (!taken) patchAdminVehicle(adminVehicle, { blocked: c.blocked + (blocked ? -1 : 1) }) }}>
-            {adminVehicle === 'EV Car' ? 'EV' : adminVehicle.slice(0,1)}{Math.floor(i / slotCols) + 1}-{String(i % slotCols + 1).padStart(2, '0')}</button>
-        })}
+        {layout.slice(0, shown).map(slot =>
+          <button key={slot.id} className={slot.status === 'occupied' ? 'slotcell taken' : slot.status === 'blocked' ? 'slotcell blocked' : 'slotcell'}
+            title={`${slot.label} · ${slot.status}${slot.bookedByCode ? ` · selected by booking ${slot.bookedByCode}` : ''} · ${slot.attributes.join(' · ')} · ${slot.premiumPerHour > 0 ? '+' : ''}${inr(slot.premiumPerHour)}/hr`}
+            onClick={() => openEditSlot(slot)}>
+            {slot.label}{slot.bookedByCode ? ` · ${slot.bookedByCode}` : ''}</button>)}
+
+        {Array.from({ length: 12 }).map((_, k) =>
+          <button key={'empty'+k} className="slotcell emptycell" title={`Empty space — click to create a ${adminVehicle} slot here`}
+            onClick={() => openNewSlot(k)}>＋<br /><small>empty</small></button>)}
       </div></> })()}
       </>}
+
+      {slotEditor && <div className="chartcard" style={{margin:'16px 0'}}>
+        <h4>{slotEditor.isNew ? `➕ Create slot in empty space (${admin.name})` : `✏️ Edit slot ${slotEditor.label}`}</h4>
+        <div className="form">
+          <label>Vehicle type<select value={slotEditor.vehicle} disabled={!slotEditor.isNew}
+            onChange={e=>setSlotEditor({...slotEditor,vehicle:e.target.value as VehicleType})}>
+            {VEHICLE_TYPES.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+          <label>Slot label (blank = auto)<input value={slotEditor.label} placeholder="e.g. CC-G-001"
+            onChange={e=>setSlotEditor({...slotEditor,label:e.target.value})} /></label>
+          <label>Slot premium ₹/hr (− = discount)<input type="number" min={-20} max={100} value={slotEditor.premiumPerHour}
+            onChange={e=>setSlotEditor({...slotEditor,premiumPerHour:+e.target.value||0})} /></label>
+          <label>Status<select value={slotEditor.status}
+            onChange={e=>setSlotEditor({...slotEditor,status:e.target.value as 'free'|'blocked'|'occupied'})}>
+            <option value="free">🟩 Free</option><option value="blocked">⬛ Blocked (maintenance)</option>
+            <option value="occupied">🟥 Occupied</option></select></label>
+        </div>
+        <div className="vehicles">
+          {([['nearEntry','🚪 Near entry'],['evCharger','⚡ EV charger'],['covered','☂️ Covered'],
+             ['cctv','📹 CCTV'],['wide','↔️ Wide slot']] as const).map(([key,label]) =>
+            <label key={key} className="check"><input type="checkbox" checked={slotEditor[key]}
+              onChange={e=>setSlotEditor({...slotEditor,[key]:e.target.checked})} /> {label}</label>)}
+        </div>
+        <div className="topup">
+          <button className="primary" onClick={saveSlotEditor}>{slotEditor.isNew ? '➕ Create slot' : '💾 Save slot'}</button>
+          {!slotEditor.isNew && <button className="danger" onClick={deleteSlot}>🗑️ Delete slot</button>}
+          <button onClick={()=>setSlotEditor(null)}>Cancel</button>
+        </div>
+        <p className="muted">Base price for {slotEditor.vehicle} is {inr(vehicleBasePrice(admin, slotEditor.vehicle))}/hr — slot premium is added on top for users who choose this slot.</p>
+      </div>}
       <h3>All locations</h3>
       {spots.map(s => <article key={s.id} className="rowcard">
         <div className="grow"><strong>{s.image} {s.name}</strong>
@@ -581,14 +737,14 @@ export default function App() {
       {adminTab === 'bookings' && <><h3>All bookings ({bookings.length})</h3>
         {bookings.length===0 && <p className="empty">No bookings yet.</p>}
         {bookings.map(b => <article key={b.id} className="rowcard"><div className="grow"><strong>{b.spotName}</strong> <span className="badge blue">{b.code}</span>
-          <p className="muted">{b.userName || 'Guest'} · {b.vehicle} · slot {b.slot} · {b.date} {b.startHour}:00 · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
+          <p className="muted">{b.userName || 'Guest'} · {b.vehicle} ({b.vehicleType}) · selected slot <b>{b.slot}</b>{slotDetail(b)} · {b.date} {b.startHour}:00 · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
           <span className={b.status==='confirmed'?'badge green':'badge red'}>{b.status}</span>
-          {b.status==='confirmed' && <button className="danger" onClick={()=>cancel(b)}>Cancel</button>}</article>)}</>}
+          {b.status==='confirmed' && <><button onClick={()=>setBookings(bookings.map(x=>x.id===b.id?{...x,status:'completed'}:x))}>✅ Complete</button><button className="danger" onClick={()=>cancel(b)}>Cancel</button></>}</article>)}</>}
       {adminTab === 'users' && <><h3>Users ({users.length})</h3>
         {users.map(u => <article key={u.id} className="rowcard"><div className="grow"><strong>{u.role==='admin'?'🛠️':'👤'} {u.name}</strong>
           <p className="muted">{u.email} · {u.phone} · {u.vehicle} · wallet {inr(u.wallet)} · {u.points} pts · joined {u.createdAt}</p></div>
           <span className={u.active?'badge green':'badge red'}>{u.active?'active':'disabled'}</span>
-          <button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,role:x.role==='admin'?'user':'admin'}:x))}>Make {u.role==='admin'?'user':'admin'}</button>
+          <button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:x.wallet+100}:x))}>+₹100 wallet</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:Math.max(0,x.wallet-100)}:x))}>−₹100</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,role:x.role==='admin'?'user':'admin'}:x))}>Make {u.role==='admin'?'user':'admin'}</button>
           <button className="danger" disabled={u.id===currentUser?.id} onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,active:!x.active}:x))}>{u.active?'Disable':'Enable'}</button>
         </article>)}</>}
       {adminTab === 'payments' && <><h3>All payments ({payments.length}) · collected {inr(payments.filter(p=>p.status==='success').reduce((a,p)=>a+p.amount,0))}</h3>
@@ -598,6 +754,19 @@ export default function App() {
           <strong>{inr(pay.amount)}</strong><span className={pay.status==='success'?'badge green':'badge red'}>{pay.status}</span>
           <button onClick={()=>setInvoice(pay)}>🧾 Invoice</button>
           {pay.status==='success' && <button className="danger" onClick={()=>refundPayment(pay)}>Refund</button>}</article>)}</>}
+      
+      {adminTab === 'settings' && <><h3>⚙️ Site settings</h3>
+        <div className="form" style={{display:'grid',maxWidth:640}}>
+          <label>Announcement banner (blank = hidden)<input value={settings.announcement}
+            onChange={e=>setSettings({...settings,announcement:e.target.value})} placeholder="e.g. 🎉 20% off monthly passes this week" /></label>
+          <label className="check"><input type="checkbox" checked={settings.maintenance}
+            onChange={e=>setSettings({...settings,maintenance:e.target.checked})} /> Maintenance mode — block new bookings</label>
+          <label>Maintenance message<input value={settings.maintenanceMessage}
+            onChange={e=>setSettings({...settings,maintenanceMessage:e.target.value})} /></label>
+          <label>Support email<input value={settings.supportEmail}
+            onChange={e=>setSettings({...settings,supportEmail:e.target.value})} /></label>
+        </div>
+        <p className="muted">Settings save automatically in this browser and apply instantly for users.</p></>}
       <button className="danger" onClick={resetDemo}>Reset demo data</button>
     </main>}
 
@@ -610,6 +779,7 @@ export default function App() {
         </div>
         <p className="passcode">{pass.code}</p>
         <div className="summary"><span>{pass.spotName}</span><strong>Slot {pass.slot}</strong></div>
+        {pass.slotAttributes?.length ? <p className="muted">🎯 {slotPriorityLabel(pass.slotPriority)} · {pass.slotAttributes.join(' · ')}{pass.slotPremiumPerHour ? ` · ${pass.slotPremiumPerHour > 0 ? '+' : '−'}${inr(Math.abs(pass.slotPremiumPerHour))}/hr` : ''}</p> : null}
         <p className="muted">{pass.vehicle} ({pass.vehicleType}) · {pass.date} · {pass.startHour}:00 for {pass.hours}h · paid {inr(pass.amount)}</p>
         <p className="muted">Show this pass at entry. Demo pass generated locally from your booking code.</p>
         {pass.status === 'confirmed' && <button className="primary big" onClick={() => { const b = pass; setPass(null); extend(b) }}>⏰ Extend parking time</button>}
@@ -629,7 +799,7 @@ export default function App() {
           {VEHICLES.map(v => { const c = vehicleSlots(selected, v.type); const free = vehicleAvailable(selected, v.type)
             const d = dynamicPrice(selected, startHour, v.type)
             return <button key={v.type} disabled={c.total <= 0 || free <= 0}
-              className={vehicleType === v.type ? 'chip active' : 'chip'} onClick={() => setVehicleType(v.type)}>
+              className={vehicleType === v.type ? 'chip active' : 'chip'} onClick={() => { setVehicleType(v.type); setSelectedSlotId('') }}>
               {v.icon} {v.type}<br /><small>{c.total <= 0 ? 'no slots' : free <= 0 ? 'FULL' : `${free}/${c.total} free`} · {inr(d.perHour)}/hr{d.peak ? ' 🔥 peak' : ''}</small></button> })}
         </div>
         <p className="muted">{peakLabel(selected)} — timing surge is included in the price below before you pay.</p>
@@ -643,14 +813,46 @@ export default function App() {
           <label className="check"><input type="checkbox" checked={redeem} disabled={points < 100}
             onChange={e => setRedeem(e.target.checked)} /> Redeem points ({points} pts = {inr(Math.floor(points / 100) * 10)})</label>
         </div>
+
+        <div className="slotpicker">
+          <h3>🎯 Choose your slot — {vehicleType}</h3>
+          <p className="muted">Pick by your priority, or tap any free slot. ⭐ = recommended for your priority · 🟩 free · 🟥 occupied · ⬛ blocked.</p>
+          <div className="vehicles">
+            {SLOT_PRIORITIES.map(pr => {
+              const rec = recommendSlot(slotOptions, pr.id)
+              return <button key={pr.id} title={pr.hint} disabled={!rec}
+                className={slotPriority === pr.id ? 'chip active' : 'chip'} onClick={() => choosePriority(pr.id)}>
+                {pr.icon} {pr.label}<br /><small>{rec ? `${rec.label} · ${rec.premiumPerHour > 0 ? '+' : ''}${inr(rec.premiumPerHour)}/hr` : 'none free'}</small></button> })}
+          </div>
+          {chosenSlot ? <div className="summary slotchoice">
+            <span>Your slot <strong>{chosenSlot.label}</strong>{recommendedSlot?.id === chosenSlot.id ? ' ⭐ recommended' : ''}
+              <br /><small>{chosenSlot.attributes.join(' · ')}</small></span>
+            <strong>{chosenSlot.premiumPerHour === 0 ? 'Included' : `${chosenSlot.premiumPerHour > 0 ? '+' : '−'}${inr(Math.abs(chosenSlot.premiumPerHour))}/hr`}</strong>
+          </div> : <p className="empty">❌ No free slot matches “{slotPriorityLabel(slotPriority)}” for {vehicleType}. Choose another priority above.</p>}
+          <div className="slotlegend muted"><span>🚪 entry</span><span>⚡ EV charger</span><span>☂️ covered</span><span>📹 CCTV</span><span>🏁 ground</span><span>↔️ wide</span></div>
+          <div className="slotgrid pickgrid">
+            {slotOptions.map(slot => {
+              const match = slotMatchesPriority(slot, slotPriority)
+              const icons = `${slot.nearEntry ? '🚪' : ''}${slot.evCharger ? '⚡' : ''}${slot.covered ? '☂️' : ''}${slot.cctv ? '📹' : ''}${slot.groundFloor ? '🏁' : ''}${slot.wide ? '↔️' : ''}`
+              return <button key={slot.id} disabled={slot.status !== 'free'}
+                className={`slotcell pick ${slot.status}${chosenSlot?.id === slot.id ? ' chosen' : ''}${recommendedSlot?.id === slot.id ? ' recommended' : ''}${slot.status === 'free' && !match ? ' dim' : ''}`}
+                title={`${slot.label} · ${slot.status}${slot.bookedByCode ? ` (${slot.bookedByCode})` : ''} · ${slot.attributes.join(' · ')} · ${slot.premiumPerHour > 0 ? '+' : ''}${inr(slot.premiumPerHour)}/hr`}
+                onClick={() => setSelectedSlotId(slot.id)}>
+                <b>{recommendedSlot?.id === slot.id ? '⭐ ' : ''}{slot.label}</b>
+                <small>{slot.status === 'free' ? `${icons || '🅿️'} ${slot.premiumPerHour > 0 ? '+' : ''}${inr(slot.premiumPerHour)}/hr` : slot.status}</small>
+              </button> })}
+          </div>
+          <p className="muted">{slotOptions.filter(x => x.status === 'free').length} free · {slotOptions.filter(x => x.status === 'occupied').length} occupied · {slotOptions.filter(x => x.status === 'blocked').length} blocked of {slotOptions.length} {vehicleType} slots. Premium/discount is included in the quote below.</p>
+        </div>
         <div className="quote">
           <div><span>{inr(quote.perHour)}/hr × {hours}h ({vehicleType})</span><b>{inr(quote.baseAmount)}</b></div>
           <div className="muted"><span>{quote.reason} · ×{quote.multiplier} timing/demand</span><span>{vehicleType} base {inr(quote.basePerHour)}/hr · {vehicleAvailable(selected, vehicleType)} {vehicleType} slots free</span></div>
+          {chosenSlot && <div className="muted"><span>Slot {chosenSlot.label} ({slotPriorityLabel(slotPriority)}) · {chosenSlot.attributes.join(' · ')}</span><span>{chosenSlot.premiumPerHour === 0 ? 'no extra charge' : `${chosenSlot.premiumPerHour > 0 ? '+' : '−'}${inr(Math.abs(chosenSlot.premiumPerHour))}/hr included`}</span></div>}
           {quote.longStay > 0 && <div className="pos"><span>Long-stay discount</span><b>−{inr(quote.longStay)}</b></div>}
           {quote.pointsDiscount > 0 && <div className="pos"><span>Points redeemed</span><b>−{inr(quote.pointsDiscount)}</b></div>}
           <div className="total"><span>Total · earn {quote.pointsEarned} pts · wallet {inr(wallet)}</span><strong>{inr(quote.amount)}</strong></div>
         </div>
-        <button className="primary big" onClick={book}>Proceed to payment · {inr(quote.amount)}</button>
+        <button className="primary big" disabled={!chosenSlot} onClick={book}>{chosenSlot ? `Proceed to payment · slot ${chosenSlot.label} · ${inr(quote.amount)}` : 'Select a free slot to continue'}</button>
         <h3>Reviews</h3>
         <div className="breakdown">{ratingBreakdown(reviews, selected.id).map(r =>
           <div key={r.star} className="barrow"><span>{r.star}★</span>

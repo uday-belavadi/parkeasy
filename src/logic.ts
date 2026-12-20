@@ -5,6 +5,11 @@ export interface VehicleSlotConfig { total: number; booked: number; blocked: num
 export interface PeakConfig { enabled: boolean; morningStart: number; morningEnd: number;
   eveningStart: number; eveningEnd: number; multiplier: number }
 export const defaultPeak = (): PeakConfig => ({ enabled: true, morningStart: 8, morningEnd: 11, eveningStart: 17, eveningEnd: 20, multiplier: 1.25 })
+export interface SlotEdit { deleted?: boolean; blocked?: boolean; occupied?: boolean; label?: string;
+  premiumPerHour?: number; evCharger?: boolean; covered?: boolean; cctv?: boolean; wide?: boolean; nearEntry?: boolean }
+export interface SiteSettings { announcement: string; maintenance: boolean; maintenanceMessage: string; supportEmail: string }
+export const defaultSettings = (): SiteSettings => ({ announcement: '', maintenance: false,
+  maintenanceMessage: 'ParkEasy is under maintenance. Bookings will resume shortly.', supportEmail: 'support@parkeasy.in' })
 export interface Spot {
   id: string; name: string; area: string; city: string; address: string;
   pricePerHour: number; totalSlots: number; bookedSlots: number;
@@ -13,12 +18,21 @@ export interface Spot {
   x: number; y: number; zone: string; vehicles: VehicleType[]; blockedSlots: number;
   openHour: number; closeHour: number; monthlyPass: number; clearanceM: number;
   slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig;
+  slotEdits?: Record<string, SlotEdit>;
+}
+export type SlotPriority = 'recommended' | 'nearest' | 'cheapest' | 'ev' | 'covered' | 'ground'
+export interface ParkingSlot {
+  id: string; label: string; index: number; row: number; col: number; floor: number; floorLabel: string;
+  status: 'free' | 'occupied' | 'blocked'; entryDistanceM: number; premiumPerHour: number;
+  nearEntry: boolean; evCharger: boolean; covered: boolean; cctv: boolean; groundFloor: boolean;
+  nearLift: boolean; wide: boolean; attributes: string[]; bookedByCode?: string;
 }
 export interface Booking {
   userId?: string; userName?: string; paymentId?: string; paymentMethod?: PaymentMethod;
   id: string; code: string; spotId: string; spotName: string; vehicle: string; vehicleType: VehicleType;
   date: string; startHour: number; hours: number; amount: number; baseAmount: number; discount: number;
-  slot: string; status: 'confirmed' | 'cancelled' | 'completed'; createdAt: string; pointsEarned: number;
+  slot: string; slotId?: string; slotPriority?: SlotPriority; slotAttributes?: string[]; slotPremiumPerHour?: number;
+  status: 'confirmed' | 'cancelled' | 'completed'; createdAt: string; pointsEarned: number;
   extensions?: { hours: number; amount: number; date: string; invoiceId?: string }[];
 }
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
@@ -167,8 +181,9 @@ export function dynamicPrice(s: Spot, startHour: number, vehicle: VehicleType = 
   return { perHour, multiplier, reason, peak, basePerHour }
 }
 
-export function priceQuote(s: Spot, startHour: number, hours: number, vehicle: VehicleType, pointsToRedeem = 0) {
-  const dyn = dynamicPrice(s, startHour, vehicle)
+export function priceQuote(s: Spot, startHour: number, hours: number, vehicle: VehicleType, pointsToRedeem = 0, slotPremiumPerHour = 0) {
+  const dyn0 = dynamicPrice(s, startHour, vehicle)
+  const dyn = { ...dyn0, perHour: Math.max(5, dyn0.perHour + slotPremiumPerHour), slotPremiumPerHour }
   const baseAmount = dyn.perHour * hours
   const longStay = hours >= 8 ? Math.round(baseAmount * 0.15) : hours >= 4 ? Math.round(baseAmount * 0.08) : 0
   const pointsDiscount = Math.min(Math.floor(pointsToRedeem / 100) * 10, Math.max(0, baseAmount - longStay - 10))
@@ -195,7 +210,7 @@ export function extensionQuote(s: Spot, b: Booking, extraHours: number, allBooki
   const breakdown = Array.from({ length: extraHours }, (_, i) => {
     const at = new Date(end.getTime() + i * 36e5)
     const d = dynamicPrice(s, at.getHours(), b.vehicleType)
-    return { hour: at.getHours(), date: at.toISOString().slice(0,10), perHour: d.perHour, peak: d.peak, reason: d.reason }
+    return { hour: at.getHours(), date: at.toISOString().slice(0,10), perHour: Math.max(5, d.perHour + (b.slotPremiumPerHour || 0)), peak: d.peak, reason: d.reason }
   })
   const amount = breakdown.reduce((a, x) => a + x.perHour, 0)
   let ok = true, reason = `${b.vehicleType} slot ${b.slot} kept · ${freeInWindow} of ${capacity} ${b.vehicleType} slots free in the extended window`
@@ -268,8 +283,110 @@ export function qrPattern(code: string): boolean[] {
   }
   return cells
 }
+
+export const SLOT_PRIORITIES: { id: SlotPriority; label: string; icon: string; hint: string }[] = [
+  { id: 'recommended', label: 'Recommended', icon: '⭐', hint: 'Best balance of distance, features & price' },
+  { id: 'nearest', label: 'Nearest entry', icon: '🚪', hint: 'Shortest walk to the entry' },
+  { id: 'cheapest', label: 'Cheapest', icon: '💸', hint: 'Lowest slot price per hour' },
+  { id: 'ev', label: 'EV charger', icon: '⚡', hint: 'Slot with EV charging point' },
+  { id: 'covered', label: 'Covered', icon: '☂️', hint: 'Covered / shaded slot' },
+  { id: 'ground', label: 'Ground floor', icon: '🏁', hint: 'No ramps — ground floor only' },
+]
+export const slotPriorityLabel = (p?: SlotPriority) => SLOT_PRIORITIES.find(x => x.id === p)?.label || 'Recommended'
+const slotHash = (seed: string) => { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h }
+/** Individual selectable slots for one location + vehicle pool.
+ * Occupied/blocked counts come from the admin pool config; slots already chosen by
+ * confirmed bookings overlapping the requested window are always shown occupied,
+ * and the remaining occupied/blocked slots are spread deterministically. */
+export function slotLayout(s: Spot, vehicle: VehicleType, bookings: Booking[] = [],
+  window?: { date: string; startHour: number; hours: number }): ParkingSlot[] {
+  const cfg = vehicleSlots(s, vehicle)
+  const cols = 10, perFloor = 40
+  const prefix = vehicle === 'EV Car' ? 'EV' : vehicle.slice(0, 1).toUpperCase()
+  const winStart = window ? new Date(`${window.date}T${String(window.startHour).padStart(2,'0')}:00:00`) : null
+  const winEnd = winStart && window ? new Date(winStart.getTime() + window.hours * 36e5) : null
+  const chosen = new Map<string, string>()
+  bookings.filter(b => b.spotId === s.id && b.vehicleType === vehicle && b.status === 'confirmed' && b.slotId
+    && (!winStart || !winEnd || (bookingStart(b) < winEnd && bookingEnd(b) > winStart)))
+    .forEach(b => chosen.set(b.slotId!, b.code))
+  const edits = s.slotEdits || {}
+  const deletedCount = Object.entries(edits).filter(([id, e]) => e.deleted && id.startsWith(`${s.id}:${vehicle}:`)).length
+  const rawAll = Array.from({ length: cfg.total + deletedCount }, (_, i) => {
+    const row = Math.floor(i / cols), col = i % cols
+    const floor = Math.floor(i / perFloor)
+    const floorLabel = floor === 0 ? 'G' : String(floor)
+    const entryDistanceM = 8 + (row % 4) * 9 + col * 3 + floor * 35
+    const nearEntry = entryDistanceM <= 30
+    const evCharger = vehicle === 'EV Car' ? i % 2 === 0 : s.amenities.includes('EV charging') && i % 6 === 0
+    const covered = s.type !== 'Open' || i % 5 === 0
+    const cctv = s.amenities.includes('CCTV') && i % 3 !== 2
+    const nearLift = col <= 1 || col >= 8
+    const wide = i % 9 === 0
+    const premiumPerHour = (nearEntry ? 5 : entryDistanceM > 70 ? -5 : 0)
+      + (evCharger && vehicle !== 'EV Car' ? 5 : 0) + (covered && s.type === 'Open' ? 3 : 0)
+      + (floor === 0 ? 2 : floor >= 2 ? -3 : 0) + (wide ? 3 : 0)
+    const attributes = [
+      nearEntry ? '🚪 Near entry' : `🚶 ${entryDistanceM}m to entry`,
+      floor === 0 ? '🏁 Ground floor' : `🛗 Floor ${floor}`,
+      ...(evCharger ? ['⚡ EV charger'] : []), ...(covered ? ['☂️ Covered'] : ['☀️ Open']),
+      ...(cctv ? ['📹 CCTV'] : []), ...(nearLift ? ['🛗 Near lift/exit'] : []), ...(wide ? ['↔️ Wide slot'] : []),
+    ]
+    const id = `${s.id}:${vehicle}:${i}`, ed = edits[id] || {}
+    const attrs = [
+      (ed.nearEntry ?? nearEntry) ? '🚪 Near entry' : `🚶 ${entryDistanceM}m to entry`,
+      floor === 0 ? '🏁 Ground floor' : `🛗 Floor ${floor}`,
+      ...((ed.evCharger ?? evCharger) ? ['⚡ EV charger'] : []),
+      ...((ed.covered ?? covered) ? ['☂️ Covered'] : ['☀️ Open']),
+      ...((ed.cctv ?? cctv) ? ['📹 CCTV'] : []), ...(nearLift ? ['🛗 Near lift/exit'] : []),
+      ...((ed.wide ?? wide) ? ['↔️ Wide slot'] : []),
+    ]
+    return { id, label: ed.label || `${prefix}${s.zone.slice(0,1).toUpperCase()}-${floorLabel}-${String(i + 1).padStart(3,'0')}`,
+      index: i, row, col, floor, floorLabel, entryDistanceM,
+      premiumPerHour: ed.premiumPerHour ?? premiumPerHour,
+      nearEntry: ed.nearEntry ?? nearEntry, evCharger: ed.evCharger ?? evCharger,
+      covered: ed.covered ?? covered, cctv: ed.cctv ?? cctv,
+      groundFloor: floor === 0, nearLift, wide: ed.wide ?? wide, attributes: attrs }
+  })
+  const raw = rawAll.filter(x => !edits[x.id]?.deleted)
+  const occupied = new Set(raw.filter(x => chosen.has(x.id) || edits[x.id]?.occupied).map(x => x.id))
+  const byRank = [...raw].sort((a, b) => slotHash(a.id) - slotHash(b.id))
+  for (const x of byRank) { if (occupied.size >= Math.min(cfg.total, cfg.booked)) break; occupied.add(x.id) }
+  const blocked = new Set<string>(raw.filter(x => edits[x.id]?.blocked && !occupied.has(x.id)).map(x => x.id))
+  for (const x of [...byRank].reverse()) {
+    if (blocked.size >= cfg.blocked) break
+    if (!occupied.has(x.id)) blocked.add(x.id)
+  }
+  return raw.map(x => ({ ...x, bookedByCode: chosen.get(x.id),
+    status: occupied.has(x.id) ? 'occupied' as const : blocked.has(x.id) ? 'blocked' as const : 'free' as const }))
+}
+export const slotMatchesPriority = (slot: ParkingSlot, p: SlotPriority): boolean =>
+  p === 'ev' ? slot.evCharger : p === 'covered' ? slot.covered : p === 'ground' ? slot.groundFloor
+  : p === 'nearest' ? slot.nearEntry : p === 'cheapest' ? slot.premiumPerHour <= 0 : true
+export function slotScore(slot: ParkingSlot, p: SlotPriority): number {
+  if (slot.status !== 'free') return -Infinity
+  const features = (slot.evCharger ? 18 : 0) + (slot.covered ? 12 : 0) + (slot.cctv ? 8 : 0)
+    + (slot.groundFloor ? 10 : 0) + (slot.nearLift ? 5 : 0) + (slot.wide ? 4 : 0)
+  switch (p) {
+    case 'nearest': return 1000 - slot.entryDistanceM * 5 - slot.premiumPerHour
+    case 'cheapest': return 1000 - slot.premiumPerHour * 40 - slot.entryDistanceM
+    case 'ev': return (slot.evCharger ? 1000 : 0) + features - slot.entryDistanceM - slot.premiumPerHour * 4
+    case 'covered': return (slot.covered ? 1000 : 0) + features - slot.entryDistanceM - slot.premiumPerHour * 4
+    case 'ground': return (slot.groundFloor ? 1000 : 0) + features - slot.entryDistanceM - slot.premiumPerHour * 4
+    default: return features * 3 - slot.entryDistanceM * 1.5 - slot.premiumPerHour * 6
+  }
+}
+/** Best free slot for a priority. For hard priorities (EV/covered/ground) returns
+ * null when no free slot matches, so the UI can say so instead of faking it. */
+export function recommendSlot(slots: ParkingSlot[], p: SlotPriority = 'recommended'): ParkingSlot | null {
+  const free = slots.filter(x => x.status === 'free')
+  const pool = (p === 'ev' || p === 'covered' || p === 'ground') ? free.filter(x => slotMatchesPriority(x, p)) : free
+  if (!pool.length) return null
+  return [...pool].sort((a, b) => slotScore(b, p) - slotScore(a, p) || a.index - b.index)[0]
+}
 export const assignSlot = (s: Spot, existing: Booking[], vehicle: VehicleType = 'Car') =>
-  `${vehicle === 'EV Car' ? 'EV' : vehicle.slice(0,1).toUpperCase()}${s.zone.slice(0,1)}${1 + (existing.filter(b=>b.spotId===s.id && b.status==='confirmed').length % 4)}-${String(vehicleSlots(s, vehicle).booked + 1).padStart(3,'0')}`
+  recommendSlot(slotLayout(s, vehicle, existing), 'recommended')?.label
+  || `${vehicle === 'EV Car' ? 'EV' : vehicle.slice(0,1).toUpperCase()}${s.zone.slice(0,1)}G-${String(vehicleSlots(s, vehicle).booked + 1).padStart(3,'0')}`
+
 
 export function analytics(spots: Spot[], bookings: Booking[]) {
   const confirmed = bookings.filter(b=>b.status==='confirmed' || b.status==='completed')
@@ -349,7 +466,7 @@ export const makeOtp = (seed: string) => String(100000 + ([...seed].reduce((a,c)
 export const invoiceIdFor = (seed: string) => 'INV-' + bookingCode(seed).slice(3)
 export function invoiceText(p: Payment, b?: Booking): string {
   return ['ParkEasy — Tax Invoice (demo)', `Invoice: ${p.invoiceId}`, `Date: ${p.date}`,
-    `Customer: ${p.userName}`, `Item: ${p.label}`, b ? `Booking: ${b.code} · ${b.spotName} · slot ${b.slot} · ${b.date} ${b.startHour}:00, ${b.hours}h` : '',
+    `Customer: ${p.userName}`, `Item: ${p.label}`, b ? `Booking: ${b.code} · ${b.spotName} · slot ${b.slot}${b.slotAttributes?.length ? ` (${b.slotAttributes.join(', ')})` : ''}${b.slotPriority ? ` · priority: ${slotPriorityLabel(b.slotPriority)}` : ''} · ${b.date} ${b.startHour}:00, ${b.hours}h` : '',
     `Payment: ${p.method} (${p.detail}) · ${p.status}`, `Amount paid: ${inr(p.amount)}`,
     'Demo payment — no real money moved.'].filter(Boolean).join('\n')
 }
@@ -358,4 +475,16 @@ export const userStats = (bookings: Booking[], payments: Payment[], userId: stri
   return { total: mine.length, upcoming: mine.filter(b=>b.status==='confirmed').length,
     spent: payments.filter(p=>p.userId===userId && p.status==='success').reduce((a,p)=>a+p.amount,0),
     refunds: payments.filter(p=>p.userId===userId && p.status==='refunded').length }
+}
+
+/** Next raw slot index for admin "add slot in empty space" (accounts for deleted slots). */
+export const nextSlotIndex = (s: Spot, vehicle: VehicleType) => {
+  const deleted = Object.entries(s.slotEdits || {})
+    .filter(([id, e]) => e.deleted && id.startsWith(`${s.id}:${vehicle}:`)).length
+  return vehicleSlots(s, vehicle).total + deleted
+}
+export const slotIdFor = (s: Spot, vehicle: VehicleType, index: number) => `${s.id}:${vehicle}:${index}`
+/** Admin: store an edit (attributes/price/label/status/delete) for one slot. */
+export function applySlotEdit(s: Spot, slotId: string, edit: SlotEdit): Spot {
+  return { ...s, slotEdits: { ...(s.slotEdits || {}), [slotId]: { ...(s.slotEdits?.[slotId] || {}), ...edit } } }
 }

@@ -19,6 +19,8 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 
 ## Features
 
+- **Professional landing & login** — polished typography/spacing/colour system, sticky header, structured footer, trust badges, live stats, how-it-works and demo testimonials on the login gate, consistent buttons/cards, tidy icon use, fully responsive (dark + light)
+
 ### Accounts, dashboards & payments
 - 🔐 **Login gate + login / sign up** — the whole site is behind login (logged out = landing/login screen only, logout returns there); local demo accounts with user/admin roles, session persistence, role switch for admins, per-user wallet/points/favourites
 - 📊 **User dashboard (clean redesign)** — left sidebar (profile, section tabs, wallet card; becomes a horizontal tab bar on mobile), greeting header, 4 stat cards (active bookings / wallet / loyalty / total paid), highlighted next-booking card with entry pass + extend, wallet & favourites panels, latest notifications, and separate tabs for Bookings, Favourites, Notifications, and Profile so nothing is cluttered on one screen
@@ -60,6 +62,7 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 - ⚡ **EV charging by kWh** — add 10/20/30/50 kWh in booking, priced per kWh (**₹16/kWh** where EV charging is an amenity, ₹22/kWh elsewhere) with estimated charge time, included in quote/invoice/entry pass
 - 🧑‍✈️ **Valet + car-wash add-ons** — valet parking ₹99 and car wash ₹149 ticked in checkout, shown on booking, entry pass, and invoice
 - 💸 **Price comparison + cheapest-nearby alert** — home banner names the cheapest location for your vehicle right now (with next-cheapest), 🏆 badge on the cheapest card, one-tap alert to notifications, and a comparison table inside booking with savings/hr and switch-to-cheaper
+- 🛟 **Support page / Help Centre** — login-required page linked from the header and footer with professional hero + contact card (support email, 24×7 in-app hours, Hubballi–Dharwad service area), six help-topic cards (**booking, payments, refunds, lost vehicle, EV charging, account & wallet**) that filter FAQs/pre-fill tickets/open chat, a searchable **FAQ accordion** (12 answers), a **contact/ticket form** (topic, priority, subject, optional booking/invoice code, message with validation), instant ticket codes, and a **ticket list with status** (open / in progress / resolved / closed) persisted locally — users see and close their own tickets, admins see all tickets and update status/replies
 - 💬 **Support chat + lost-vehicle help** — floating Support button with topic chips (lost vehicle, refund, extend, EV, valet/wash, recurring, cheapest) and a local bot; **lost vehicle** replies with your exact slot, location, booking code, and Google Maps directions; chat persists locally
 - 🎁 **Referral — earn points** — every user gets a referral code (Profile → Refer & earn, copy or WhatsApp share); friend applies it at sign-up or in Profile and **both earn 200 points**; own-code and duplicate applications are rejected
 
@@ -84,7 +87,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 32 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority, admin slots, Hubli-Dharwad, monthly pass, owner, i18n, recurring, EV kWh, add-ons, cheapest-nearby, support bot, referral)
+npm test        # 34 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority, admin slots, Hubli-Dharwad, monthly pass, owner, i18n, recurring, EV kWh, add-ons, cheapest-nearby, support bot, referral, support page FAQ/tickets)
 npm run build   # production build to dist/
 ```
 

@@ -34,10 +34,10 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 - 10 locations with amenities, clearance height, monthly-pass pricing, and supported vehicle types
 
 ### Booking & pricing
-- 💸 **Dynamic pricing engine** — peak-hour and high-occupancy surge, low-demand and night discounts, per-vehicle multipliers (bike 0.5× → van 1.6×), with the reason shown on every card and quote
+- 💸 **Dynamic pricing engine** — per-vehicle base price set by admin (Bike/Car/EV/SUV/Van each have their own ₹/hr), timing surge during admin-configured peak windows, high-occupancy surge, low-demand and night discounts, with separate availability + price per vehicle and the reason shown on every card and quote before booking
 - 🧾 **Transparent quote** — base, dynamic multiplier, long-stay discount (−8% at 4h, −15% at 8h), points redemption, total
 - 📱 **QR-style entry pass** — deterministic pass pattern generated from the booking code, with assigned slot (e.g. `C1-043`)
-- 🎟️ **My bookings** — upcoming / past / cancelled tabs, extend by 1 hour at live price, cancel with policy refunds (full ≥2h before, 50% within 2h)
+- 🎟️ **My bookings** — upcoming / past / cancelled tabs, **extend parking time by +1 / +2 / +4 hours** from My Bookings, the user dashboard, or the entry pass — each added hour is priced at that hour's current vehicle/peak-timing rate with a per-hour breakdown, the same slot is kept, availability in the extended window is checked before payment, and payment goes through the Wallet/UPI/Card + OTP checkout with invoice, loyalty points, and a notification, cancel with policy refunds (full ≥2h before, 50% within 2h)
 - 👛 **Wallet** — top-ups with 5% cashback on ₹500+, full transaction history
 - 🏆 **Loyalty program** — earn 1 pt/₹10 booked + 20 pts per review; redeem 100 pts = ₹10; Bronze → Silver → Gold → Platinum tiers with progress bar
 - 🔔 **Notifications** — booking, cancellation, top-up, and product alerts with unread badges
@@ -46,7 +46,10 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 ### Admin
 - 🗂️ **Admin tabs** — Overview analytics, Locations & slot editor, **all Bookings** (cancel any), **Users** (promote/demote role, enable/disable), **Payments** (collected total, invoices, refunds)
 - 📊 **Analytics dashboard** — occupancy by location, earnings by day, demand-by-hour chart, average rating, EV coverage, busiest location
-- 🧩 **Slot layout editor** — visual slot grid (free / occupied / blocked), click to block slots for maintenance, configurable columns, live price and capacity editing; blocked slots reduce bookable availability everywhere
+- ➕ **Add location** — admin creates a location (name, area, address, zone, type, icon, distance, monthly pass, map position, amenities) with **separate slots + price per vehicle type** (Bike / Car / EV Car / SUV / Van; 0 slots = not offered); it is live for users instantly and persists across reloads
+- 🚗 **Per-vehicle slot pools** — every location has separate Bike/Car/EV/SUV/Van total, booked, blocked and ₹/hr price; admin edits each pool in a table, users see separate availability + price per vehicle on every card and in booking, and a booking consumes only that vehicle type's pool
+- ⏰ **Timing (peak) pricing** — admin sets morning/evening peak windows and % increase per location; the surge price is shown to users before booking (card chips, start-hour options, quote breakdown) using the exact same calculation as admin
+- 🧩 **Slot layout editor** — per-vehicle visual slot grid (free / occupied / blocked), click to block slots for maintenance, configurable columns; blocked slots reduce that vehicle type's availability everywhere
 - 💾 **Persistence** — spots, bookings, wallet, points, favourites, reviews, and notifications survive reloads via `localStorage`; old saved data is auto-upgraded to the new schema
 
 ## Tech Stack
@@ -58,7 +61,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 12 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments)
+npm test        # 17 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments)
 npm run build   # production build to dist/
 ```
 

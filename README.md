@@ -15,10 +15,12 @@ ParkEasy is a full-featured parking platform for Hubli–Dharwad (Hubballi & Dha
 
 One-tap demo login is available on the login screen. Sign-up creates a local account with ₹500 wallet bonus.
 
+> 🔐 **Login required:** without login/sign-up there is no access to the website — logged-out visitors see only the landing + login/sign-up screen (no locations, map, booking, wallet, or dashboards). After login the full site opens; logout returns to the login screen. A persisted session keeps you logged in across reloads.
+
 ## Features
 
 ### Accounts, dashboards & payments
-- 🔐 **Login / sign up** — local demo accounts with user/admin roles, session persistence, role switch for admins, per-user wallet/points/favourites
+- 🔐 **Login gate + login / sign up** — the whole site is behind login (logged out = landing/login screen only, logout returns there); local demo accounts with user/admin roles, session persistence, role switch for admins, per-user wallet/points/favourites
 - 📊 **User dashboard (clean redesign)** — left sidebar (profile, section tabs, wallet card; becomes a horizontal tab bar on mobile), greeting header, 4 stat cards (active bookings / wallet / loyalty / total paid), highlighted next-booking card with entry pass + extend, wallet & favourites panels, latest notifications, and separate tabs for Bookings, Favourites, Notifications, and Profile so nothing is cluttered on one screen
 - 💳 **Payment flow** — mock checkout with **UPI, Card, or Wallet**, validation (UPI format, card Luhn/expiry/CVV), **OTP confirmation** (demo OTP shown on screen), used for bookings, wallet top-ups, and booking extensions
 - 🧾 **Invoices & receipts** — invoice per payment, print/save PDF, download, refund to wallet

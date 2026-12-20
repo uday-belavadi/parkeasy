@@ -1,4 +1,10 @@
 export type VehicleType = 'Car' | 'Bike' | 'EV Car' | 'SUV' | 'Van'
+/** Separate slot pool + own hourly price for one vehicle type at a location. */
+export interface VehicleSlotConfig { total: number; booked: number; blocked: number; pricePerHour: number }
+/** Timing-based pricing: price rises by `multiplier` during morning/evening peak windows. */
+export interface PeakConfig { enabled: boolean; morningStart: number; morningEnd: number;
+  eveningStart: number; eveningEnd: number; multiplier: number }
+export const defaultPeak = (): PeakConfig => ({ enabled: true, morningStart: 8, morningEnd: 11, eveningStart: 17, eveningEnd: 20, multiplier: 1.25 })
 export interface Spot {
   id: string; name: string; area: string; city: string; address: string;
   pricePerHour: number; totalSlots: number; bookedSlots: number;
@@ -6,12 +12,14 @@ export interface Spot {
   distanceKm: number; image: string;
   x: number; y: number; zone: string; vehicles: VehicleType[]; blockedSlots: number;
   openHour: number; closeHour: number; monthlyPass: number; clearanceM: number;
+  slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig;
 }
 export interface Booking {
   userId?: string; userName?: string; paymentId?: string; paymentMethod?: PaymentMethod;
   id: string; code: string; spotId: string; spotName: string; vehicle: string; vehicleType: VehicleType;
   date: string; startHour: number; hours: number; amount: number; baseAmount: number; discount: number;
   slot: string; status: 'confirmed' | 'cancelled' | 'completed'; createdAt: string; pointsEarned: number;
+  extensions?: { hours: number; amount: number; date: string; invoiceId?: string }[];
 }
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
 export interface Txn { id: string; label: string; amount: number; date: string; userId?: string; method?: PaymentMethod; status?: 'success'|'refunded'|'pending'; invoiceId?: string }
@@ -26,8 +34,88 @@ export const VEHICLES: { type: VehicleType; icon: string; multiplier: number }[]
 ]
 export const vehicleMultiplier = (v: VehicleType) => VEHICLES.find(x => x.type === v)?.multiplier ?? 1
 
+
+export const VEHICLE_TYPES = VEHICLES.map(v => v.type)
+/** Split a legacy spot's total/booked slots across its vehicle types with per-type prices. */
+export function deriveSlotConfig(s: { pricePerHour: number; totalSlots: number; bookedSlots: number; blockedSlots?: number; vehicles: VehicleType[] }): Record<VehicleType, VehicleSlotConfig> {
+  const shares: Record<VehicleType, number> = { Bike: .25, Car: .45, 'EV Car': .12, SUV: .12, Van: .06 }
+  const supported = VEHICLE_TYPES.filter(v => s.vehicles.includes(v))
+  const shareSum = supported.reduce((a, v) => a + shares[v], 0) || 1
+  let assignedTotal = 0, assignedBooked = 0
+  const out = {} as Record<VehicleType, VehicleSlotConfig>
+  VEHICLE_TYPES.forEach((v, i) => {
+    if (!supported.includes(v)) { out[v] = { total: 0, booked: 0, blocked: 0, pricePerHour: Math.max(5, Math.round(s.pricePerHour * vehicleMultiplier(v))) }; return }
+    const last = supported[supported.length - 1] === v
+    const total = last ? Math.max(0, s.totalSlots - assignedTotal) : Math.round(s.totalSlots * shares[v] / shareSum)
+    const booked = last ? Math.min(total, Math.max(0, s.bookedSlots - assignedBooked)) : Math.min(total, Math.round(s.bookedSlots * shares[v] / shareSum))
+    assignedTotal += total; assignedBooked += booked
+    out[v] = { total, booked, blocked: i === 0 ? Math.min(total - booked, s.blockedSlots || 0) : 0,
+      pricePerHour: Math.max(5, Math.round(s.pricePerHour * vehicleMultiplier(v))) }
+  })
+  return out
+}
+/** Recompute legacy totals/vehicle list/base price from per-vehicle config (single source of truth). */
+export function syncSpot(s: Spot): Spot {
+  const cfg = s.slotConfig
+  const vehicles = VEHICLE_TYPES.filter(v => cfg[v].total > 0)
+  const carPrice = cfg.Car.total > 0 ? cfg.Car.pricePerHour
+    : Math.min(...vehicles.map(v => cfg[v].pricePerHour), s.pricePerHour)
+  return { ...s, vehicles: vehicles.length ? vehicles : s.vehicles,
+    totalSlots: VEHICLE_TYPES.reduce((a, v) => a + cfg[v].total, 0),
+    bookedSlots: VEHICLE_TYPES.reduce((a, v) => a + cfg[v].booked, 0),
+    blockedSlots: VEHICLE_TYPES.reduce((a, v) => a + cfg[v].blocked, 0),
+    pricePerHour: carPrice }
+}
+/** Fill slotConfig/peak on seed or old saved spots. */
+export function ensureSpotConfig(s: Spot): Spot {
+  const slotConfig = s.slotConfig && VEHICLE_TYPES.every(v => s.slotConfig[v])
+    ? Object.fromEntries(VEHICLE_TYPES.map(v => [v, Object.assign({ total: 0, booked: 0, blocked: 0, pricePerHour: 10 }, s.slotConfig[v])])) as Record<VehicleType, VehicleSlotConfig>
+    : deriveSlotConfig(s)
+  return syncSpot({ ...s, slotConfig, peak: { ...defaultPeak(), ...(s.peak || {}) } })
+}
+export const vehicleSlots = (s: Spot, v: VehicleType): VehicleSlotConfig =>
+  (s.slotConfig && s.slotConfig[v]) || deriveSlotConfig(s)[v]
+export const vehicleAvailable = (s: Spot, v: VehicleType) => {
+  const c = vehicleSlots(s, v); return Math.max(0, c.total - c.booked - c.blocked)
+}
+export const vehicleOccupancy = (s: Spot, v: VehicleType) => {
+  const c = vehicleSlots(s, v); return c.total ? Math.round(c.booked / c.total * 100) : 0
+}
+export const vehicleBasePrice = (s: Spot, v: VehicleType) => vehicleSlots(s, v).pricePerHour
+export const isPeakHour = (s: Spot, hour: number) => {
+  const pk = s.peak || defaultPeak(); if (!pk.enabled) return false
+  const inWin = (a: number, b: number) => a <= b ? hour >= a && hour <= b : hour >= a || hour <= b
+  return inWin(pk.morningStart, pk.morningEnd) || inWin(pk.eveningStart, pk.eveningEnd)
+}
+export const peakLabel = (s: Spot) => {
+  const pk = s.peak || defaultPeak()
+  return pk.enabled ? `🔥 Peak ${pk.morningStart}:00–${pk.morningEnd}:00 & ${pk.eveningStart}:00–${pk.eveningEnd}:00 · ×${pk.multiplier}` : 'No peak pricing'
+}
+/** Admin: create a new location with per-vehicle slots/prices + peak timing. */
+export interface NewLocationInput { name: string; area: string; address: string; zone: string;
+  type: Spot['type']; amenities: string[]; image?: string; distanceKm?: number; monthlyPass?: number;
+  x?: number; y?: number; slotConfig: Record<VehicleType, VehicleSlotConfig>; peak: PeakConfig }
+export function createSpot(input: NewLocationInput, id: string): Spot {
+  return syncSpot({ id, name: input.name.trim(), area: input.area.trim() || input.name.trim(),
+    city: 'Bengaluru', address: input.address.trim(), pricePerHour: 0, totalSlots: 0, bookedSlots: 0,
+    rating: 0, reviews: 0, amenities: input.amenities, type: input.type,
+    distanceKm: input.distanceKm ?? 2, image: input.image || '🅿️', x: input.x ?? 50, y: input.y ?? 50,
+    zone: input.zone || 'Central', vehicles: [], blockedSlots: 0, openHour: 0, closeHour: 24,
+    monthlyPass: input.monthlyPass ?? 2500, clearanceM: 2.4,
+    slotConfig: input.slotConfig, peak: input.peak })
+}
+/** Admin: edit one vehicle type's slots/price at a location (clamped to sane values). */
+export function updateVehicleSlots(s: Spot, v: VehicleType, patch: Partial<VehicleSlotConfig>): Spot {
+  const cur = vehicleSlots(s, v)
+  const total = Math.max(0, Math.min(1000, Math.round(patch.total ?? cur.total)))
+  const booked = Math.max(0, Math.min(total, Math.round(patch.booked ?? cur.booked)))
+  const blocked = Math.max(0, Math.min(total - booked, Math.round(patch.blocked ?? cur.blocked)))
+  const pricePerHour = Math.max(5, Math.min(500, Math.round(patch.pricePerHour ?? cur.pricePerHour)))
+  return syncSpot({ ...ensureSpotConfig(s), slotConfig: { ...ensureSpotConfig(s).slotConfig, [v]: { total, booked, blocked, pricePerHour } } })
+}
+
 const base = { city: 'Bengaluru', blockedSlots: 0, openHour: 0, closeHour: 24, clearanceM: 2.1 }
-export const seedSpots: Spot[] = [
+const rawSeedSpots = [
   { ...base, id:'s1', name:'MG Road Central Parking', area:'MG Road', address:'12 MG Road, near Trinity Metro', pricePerHour:40, totalSlots:60, bookedSlots:42, rating:4.6, reviews:128, amenities:['CCTV','EV charging','24x7','Covered','Valet','Restroom'], type:'Covered', distanceKm:0.8, image:'🅿️', x:46, y:38, zone:'Central', vehicles:['Bike','Car','EV Car','SUV'], monthlyPass:4500 },
   { ...base, id:'s2', name:'Koramangala Forum Lot', area:'Koramangala', address:'Hosur Road, Koramangala 5th Block', pricePerHour:50, totalSlots:120, bookedSlots:97, rating:4.4, reviews:342, amenities:['CCTV','Valet','EV charging','Car wash','Restroom'], type:'Basement', distanceKm:2.1, image:'🏬', x:58, y:68, zone:'South-East', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:5500, clearanceM:2.4 },
   { ...base, id:'s3', name:'Indiranagar 100 Ft Road', area:'Indiranagar', address:'100 Feet Road, Indiranagar', pricePerHour:30, totalSlots:40, bookedSlots:18, rating:4.2, reviews:86, amenities:['CCTV','24x7','Security'], type:'Open', distanceKm:3.4, image:'🌳', x:66, y:34, zone:'East', vehicles:['Bike','Car','SUV'], monthlyPass:3000, clearanceM:3 },
@@ -39,6 +127,7 @@ export const seedSpots: Spot[] = [
   { ...base, id:'s9', name:'Majestic Transit Hub', area:'Majestic', address:'Kempegowda Bus Station, Majestic', pricePerHour:20, totalSlots:300, bookedSlots:188, rating:4.0, reviews:512, amenities:['CCTV','24x7','Security','Restroom','Shuttle'], type:'Basement', distanceKm:1.6, image:'🚌', x:30, y:42, zone:'Central', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:2400, clearanceM:2.6 },
   { ...base, id:'s10', name:'Yelahanka New Town', area:'Yelahanka', address:'Doddaballapur Road, Yelahanka', pricePerHour:15, totalSlots:90, bookedSlots:31, rating:4.3, reviews:74, amenities:['CCTV','EV charging','Security'], type:'Open', distanceKm:9.4, image:'🌤️', x:48, y:4, zone:'North', vehicles:['Bike','Car','EV Car','SUV','Van'], monthlyPass:1600, clearanceM:3 },
 ]
+export const seedSpots: Spot[] = (rawSeedSpots as Spot[]).map(ensureSpotConfig)
 
 export const seedReviews: Review[] = [
   { id:'r1', spotId:'s1', author:'Priya S.', rating:5, text:'Booked in under a minute, slot was ready when I arrived. EV charging worked great.', date:'2026-12-12', helpful:14 },
@@ -60,20 +149,22 @@ export const bookingCost = (pricePerHour: number, hours: number) => Math.round(p
 export const refundFor = (amount: number, hoursBeforeStart: number) =>
   hoursBeforeStart >= 2 ? amount : hoursBeforeStart > 0 ? Math.round(amount * 0.5) : 0
 
-/** Dynamic pricing: peak hours + high occupancy surge, low-demand discount. */
+/** Dynamic pricing: per-vehicle base price, timing (peak-window) increase, occupancy surge/discount.
+ * Same calculation is shown to user in search/booking and to admin in locations list. */
 export function dynamicPrice(s: Spot, startHour: number, vehicle: VehicleType = 'Car') {
-  const occ = occupancy(s)
-  const peak = (startHour >= 8 && startHour <= 11) || (startHour >= 17 && startHour <= 20)
+  const occ = vehicleSlots(s, vehicle).total ? vehicleOccupancy(s, vehicle) : occupancy(s)
+  const peak = isPeakHour(s, startHour)
   const night = startHour >= 23 || startHour < 5
+  const basePerHour = vehicleBasePrice(s, vehicle)
   let multiplier = 1, reason = 'Standard rate'
   if (occ >= 90) { multiplier += 0.4; reason = 'High demand surge' }
   else if (occ >= 75) { multiplier += 0.2; reason = 'Busy — demand pricing' }
   else if (occ <= 35) { multiplier -= 0.15; reason = 'Low-demand discount' }
-  if (peak) { multiplier += 0.25; reason += ' · peak hour' }
-  if (night) { multiplier -= 0.2; reason += ' · night discount' }
+  if (peak) { multiplier += ((s.peak?.multiplier ?? 1.25) - 1); reason += ` · 🔥 peak timing ×${s.peak?.multiplier ?? 1.25}` }
+  if (night && !peak) { multiplier -= 0.2; reason += ' · night discount' }
   multiplier = Math.max(0.5, Math.round(multiplier * 100) / 100)
-  const perHour = Math.max(5, Math.round(s.pricePerHour * multiplier * vehicleMultiplier(vehicle)))
-  return { perHour, multiplier, reason, peak }
+  const perHour = Math.max(5, Math.round(basePerHour * multiplier))
+  return { perHour, multiplier, reason, peak, basePerHour }
 }
 
 export function priceQuote(s: Spot, startHour: number, hours: number, vehicle: VehicleType, pointsToRedeem = 0) {
@@ -84,6 +175,46 @@ export function priceQuote(s: Spot, startHour: number, hours: number, vehicle: V
   const discount = longStay + pointsDiscount
   const amount = Math.max(10, baseAmount - discount)
   return { ...dyn, baseAmount, longStay, pointsDiscount, discount, amount, pointsEarned: Math.floor(amount / 10) }
+}
+
+export const EXTEND_OPTIONS = [1, 2, 4] as const
+export const bookingStart = (b: Booking) => new Date(`${b.date}T${String(b.startHour).padStart(2,'0')}:00:00`)
+export const bookingEnd = (b: Booking) => new Date(bookingStart(b).getTime() + b.hours * 36e5)
+/** Quote extending a booking: each added hour priced at that hour's vehicle/peak rate.
+ * Availability: the same slot is kept, so no *extra* slot is needed — but extension is
+ * refused if other confirmed bookings already fill the vehicle pool in the added window,
+ * if the pool was removed/blocked out, or if the booking has ended / isn't confirmed. */
+export function extensionQuote(s: Spot, b: Booking, extraHours: number, allBookings: Booking[] = [], now = new Date()) {
+  const end = bookingEnd(b)
+  const newEnd = new Date(end.getTime() + extraHours * 36e5)
+  const cfg = vehicleSlots(s, b.vehicleType)
+  const capacity = Math.max(0, cfg.total - cfg.blocked)
+  const overlapping = allBookings.filter(x => x.id !== b.id && x.spotId === b.spotId && x.vehicleType === b.vehicleType
+    && x.status === 'confirmed' && bookingStart(x) < newEnd && bookingEnd(x) > end).length
+  const freeInWindow = Math.max(0, capacity - overlapping)
+  const breakdown = Array.from({ length: extraHours }, (_, i) => {
+    const at = new Date(end.getTime() + i * 36e5)
+    const d = dynamicPrice(s, at.getHours(), b.vehicleType)
+    return { hour: at.getHours(), date: at.toISOString().slice(0,10), perHour: d.perHour, peak: d.peak, reason: d.reason }
+  })
+  const amount = breakdown.reduce((a, x) => a + x.perHour, 0)
+  let ok = true, reason = `${b.vehicleType} slot ${b.slot} kept · ${freeInWindow} of ${capacity} ${b.vehicleType} slots free in the extended window`
+  if (!EXTEND_OPTIONS.includes(extraHours as 1|2|4)) { ok = false; reason = 'Choose 1, 2 or 4 hours' }
+  else if (b.status !== 'confirmed') { ok = false; reason = 'Only confirmed bookings can be extended' }
+  else if (end <= now) { ok = false; reason = 'This booking has already ended — book a new slot' }
+  else if (cfg.total <= 0) { ok = false; reason = `${s.name} no longer offers ${b.vehicleType} slots` }
+  else if (capacity <= 0) { ok = false; reason = `All ${b.vehicleType} slots are blocked for maintenance` }
+  else if (overlapping >= capacity) { ok = false; reason = `${b.vehicleType} slots are fully booked in that window — extension unavailable` }
+  return { ok, reason, extraHours, amount, breakdown, currentEnd: end, newEnd,
+    newHours: b.hours + extraHours, pointsEarned: Math.floor(amount / 10),
+    freeInWindow, capacity, overlapping }
+}
+export type ExtensionQuote = ReturnType<typeof extensionQuote>
+export function applyExtension(b: Booking, q: ExtensionQuote, invoiceId?: string, date = new Date().toISOString().slice(0,10)): Booking {
+  if (!q.ok) return b
+  return { ...b, hours: q.newHours, amount: b.amount + q.amount,
+    pointsEarned: b.pointsEarned + q.pointsEarned,
+    extensions: [...(b.extensions || []), { hours: q.extraHours, amount: q.amount, date, invoiceId }] }
 }
 
 export const loyaltyTier = (points: number) =>
@@ -97,16 +228,17 @@ export function searchSpots(spots: Spot[], q: string, maxPrice: number, onlyAvai
   const needle = q.trim().toLowerCase()
   let out = spots.filter(s =>
     (!needle || `${s.name} ${s.area} ${s.city} ${s.address} ${s.zone} ${s.amenities.join(' ')}`.toLowerCase().includes(needle)) &&
-    s.pricePerHour <= maxPrice && (!onlyAvailable || available(s) > 0) &&
+    (f.vehicle ? vehicleBasePrice(s, f.vehicle) : Math.min(...s.vehicles.map(v => vehicleBasePrice(s, v)), s.pricePerHour)) <= maxPrice &&
+    (!onlyAvailable || (f.vehicle ? vehicleAvailable(s, f.vehicle) > 0 : available(s) > 0)) &&
     (!f.type || s.type === f.type) && (!f.zone || s.zone === f.zone) &&
     (!f.amenity || s.amenities.includes(f.amenity)) &&
-    (!f.vehicle || s.vehicles.includes(f.vehicle)) &&
+    (!f.vehicle || vehicleSlots(s, f.vehicle).total > 0) &&
     (!f.minRating || s.rating >= f.minRating) &&
     (!f.favouritesOnly || (f.favourites || []).includes(s.id)))
   const by: Record<string, (a: Spot, b: Spot) => number> = {
-    price: (a,b)=>a.pricePerHour-b.pricePerHour, rating: (a,b)=>b.rating-a.rating,
+    price: (a,b)=>(f.vehicle?vehicleBasePrice(a,f.vehicle):a.pricePerHour)-(f.vehicle?vehicleBasePrice(b,f.vehicle):b.pricePerHour), rating: (a,b)=>b.rating-a.rating,
     distance: (a,b)=>a.distanceKm-b.distanceKm, availability: (a,b)=>available(b)-available(a),
-    value: (a,b)=>(b.rating/b.pricePerHour)-(a.rating/a.pricePerHour),
+    value: (a,b)=>(b.rating/(f.vehicle?vehicleBasePrice(b,f.vehicle):b.pricePerHour))-(a.rating/(f.vehicle?vehicleBasePrice(a,f.vehicle):a.pricePerHour)),
   }
   return [...out].sort(by[sort] || by.distance)
 }
@@ -136,8 +268,8 @@ export function qrPattern(code: string): boolean[] {
   }
   return cells
 }
-export const assignSlot = (s: Spot, existing: Booking[]) =>
-  `${s.zone.slice(0,1)}${1 + (existing.filter(b=>b.spotId===s.id && b.status==='confirmed').length % 4)}-${String(s.bookedSlots + 1).padStart(3,'0')}`
+export const assignSlot = (s: Spot, existing: Booking[], vehicle: VehicleType = 'Car') =>
+  `${vehicle === 'EV Car' ? 'EV' : vehicle.slice(0,1).toUpperCase()}${s.zone.slice(0,1)}${1 + (existing.filter(b=>b.spotId===s.id && b.status==='confirmed').length % 4)}-${String(vehicleSlots(s, vehicle).booked + 1).padStart(3,'0')}`
 
 export function analytics(spots: Spot[], bookings: Booking[]) {
   const confirmed = bookings.filter(b=>b.status==='confirmed' || b.status==='completed')
@@ -156,15 +288,29 @@ export function analytics(spots: Spot[], bookings: Booking[]) {
     byDay: Object.entries(byDay).sort().slice(-7).map(([date,amount])=>({date,amount})),
     byHour,
     topSpot: [...spots].sort((a,b)=>occupancy(b)-occupancy(a))[0]?.name || '—',
+    byVehicle: VEHICLE_TYPES.map(v => ({ vehicle: v,
+      total: spots.reduce((a,s)=>a+vehicleSlots(s,v).total,0),
+      booked: spots.reduce((a,s)=>a+vehicleSlots(s,v).booked,0),
+      free: spots.reduce((a,s)=>a+vehicleAvailable(s,v),0) })),
   }
 }
 export const ratingBreakdown = (reviews: Review[], spotId: string) =>
   [5,4,3,2,1].map(star => ({ star, count: reviews.filter(r=>r.spotId===spotId && r.rating===star).length }))
 export const uid = () => Math.random().toString(36).slice(2,9)
 export const inr = (n:number) => '₹' + n.toLocaleString('en-IN')
-/** Merge saved spots with new seed fields so old localStorage data upgrades cleanly. */
-export const upgradeSpots = (saved: Spot[]): Spot[] =>
-  seedSpots.map(seed => ({ ...seed, ...(saved.find(s=>s.id===seed.id) || {}), x: seed.x, y: seed.y, zone: seed.zone, vehicles: seed.vehicles, monthlyPass: seed.monthlyPass, clearanceM: seed.clearanceM }))
+/** Merge saved spots with seeds; admin-added locations are kept, per-vehicle config filled in. */
+export const upgradeSpots = (saved: Spot[]): Spot[] => {
+  const merged = seedSpots.map(seed => {
+    const s = saved.find(x => x.id === seed.id)
+    if (!s) return seed
+    const merged = { ...seed, ...s, x: seed.x, y: seed.y } as Spot
+    if (!s.slotConfig) delete (merged as Partial<Spot>).slotConfig
+    if (!s.peak) delete (merged as Partial<Spot>).peak
+    return ensureSpotConfig(merged)
+  })
+  const custom = saved.filter(s => !seedSpots.some(seed => seed.id === s.id)).map(ensureSpotConfig)
+  return [...merged, ...custom]
+}
 
 
 // ---- Auth, users, payments (local demo) ----

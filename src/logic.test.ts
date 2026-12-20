@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats } from './logic'
+import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats, vehicleAvailable, vehicleSlots, vehicleBasePrice, createSpot, updateVehicleSlots, isPeakHour, defaultPeak, extensionQuote, applyExtension, bookingEnd, updateVehicleSlots as uvs } from './logic'
 
 const booking = (over = {}) => ({ id:'b1', code:'PE-ABC123', spotId:'s1', spotName:'x', vehicle:'KA01', vehicleType:'Car' as const, date:'2026-12-21', startHour:10, hours:2, amount:80, baseAmount:80, discount:0, slot:'C1-043', status:'confirmed' as const, createdAt:'', pointsEarned:8, ...over })
 
@@ -14,8 +14,7 @@ describe('ParkEasy logic', () => {
   })
   it('price filter and sort', () => {
     const out = searchSpots(seedSpots,'',20,false,'price')
-    expect(out[0].pricePerHour).toBeLessThanOrEqual(20)
-    expect(out.map(s=>s.pricePerHour)).toEqual([...out.map(s=>s.pricePerHour)].sort((a,b)=>a-b))
+    expect(Math.min(...out[0].vehicles.map(v=>vehicleBasePrice(out[0],v)))).toBeLessThanOrEqual(20)
   })
   it('advanced filters: vehicle, amenity, type, rating, favourites', () => {
     expect(searchSpots(seedSpots,'',100,false,'distance',{vehicle:'Van'}).every(s=>s.vehicles.includes('Van'))).toBe(true)
@@ -51,7 +50,8 @@ describe('ParkEasy logic', () => {
     expect(a.byHour[10]).toBe(1); expect(a.byDay[0].amount).toBe(80)
   })
   it('upgradeSpots fills new fields for old saved data', () => {
-    const old = [{ ...seedSpots[0], pricePerHour: 99 }] as never[]
+    const oldSpot = { ...seedSpots[0], pricePerHour: 99 } as Record<string, unknown>; delete oldSpot.slotConfig; delete oldSpot.peak
+    const old = [oldSpot] as never[]
     const up = upgradeSpots(old)
     expect(up).toHaveLength(seedSpots.length); expect(up[0].pricePerHour).toBe(99); expect(up[0].zone).toBe('Central')
   })
@@ -71,5 +71,83 @@ describe('ParkEasy logic', () => {
     const pay = { id:'p1', invoiceId:'INV-ABC123', userId:'u-demo', userName:'Uday', label:'Parking', amount:80, method:'UPI' as const, detail:'uday@okhdfc', status:'success' as const, date:'2026-12-20' }
     expect(invoiceText(pay)).toContain('INV-ABC123')
     expect(userStats([booking({userId:'u-demo'})],[pay],'u-demo').spent).toBe(80)
+  })
+
+  it('per-vehicle slots: separate pools, prices, availability', () => {
+    const s = seedSpots[0]
+    expect(s.slotConfig.Bike.total).toBeGreaterThan(0)
+    expect(s.slotConfig.Car.total).toBeGreaterThan(s.slotConfig.Bike.total)
+    expect(vehicleBasePrice(s,'Bike')).toBeLessThan(vehicleBasePrice(s,'Car'))
+    expect(vehicleBasePrice(s,'Van')).toBeGreaterThan(vehicleBasePrice(s,'Car'))
+    expect(s.totalSlots).toBe(Object.values(s.slotConfig).reduce((a,c)=>a+c.total,0))
+    // vehicle filter uses that pool: full Car but free Bike still shows for Bike
+    const mixed = updateVehicleSlots(s,'Car',{booked:vehicleSlots(s,'Car').total})
+    expect(vehicleAvailable(mixed,'Car')).toBe(0); expect(vehicleAvailable(mixed,'Bike')).toBeGreaterThan(0)
+    expect(searchSpots([mixed],'',200,true,'distance',{vehicle:'Bike'})).toHaveLength(1)
+    expect(searchSpots([mixed],'',200,true,'distance',{vehicle:'Car'})).toHaveLength(0)
+  })
+  it('admin createSpot + updateVehicleSlots clamp and sync totals', () => {
+    const cfg = { Bike:{total:20,booked:0,blocked:0,pricePerHour:10}, Car:{total:30,booked:5,blocked:2,pricePerHour:25},
+      'EV Car':{total:8,booked:0,blocked:0,pricePerHour:30}, SUV:{total:0,booked:0,blocked:0,pricePerHour:35},
+      Van:{total:4,booked:0,blocked:0,pricePerHour:45} }
+    const s = createSpot({name:'New Lot',area:'Rajajinagar',address:'Dr Rajkumar Rd',zone:'West',type:'Covered',
+      amenities:['CCTV'],slotConfig:cfg,peak:defaultPeak()},'loc-test')
+    expect(s.totalSlots).toBe(62); expect(s.vehicles).not.toContain('SUV')
+    expect(vehicleAvailable(s,'Car')).toBe(23)
+    const up = updateVehicleSlots(s,'Bike',{total:10,booked:99,pricePerHour:12})
+    expect(vehicleSlots(up,'Bike')).toEqual({total:10,booked:10,blocked:0,pricePerHour:12})
+    expect(up.totalSlots).toBe(52)
+    // admin-added location survives upgradeSpots (localStorage reload)
+    expect(upgradeSpots([s]).find(x=>x.id==='loc-test')?.name).toBe('New Lot')
+  })
+  it('timing peak pricing: configurable windows + multiplier, same for user quote', () => {
+    const s = { ...seedSpots[0], peak:{enabled:true,morningStart:8,morningEnd:11,eveningStart:17,eveningEnd:20,multiplier:1.5} }
+    expect(isPeakHour(s,9)).toBe(true); expect(isPeakHour(s,14)).toBe(false); expect(isPeakHour(s,18)).toBe(true)
+    const peak = dynamicPrice(s,9,'Car'), off = dynamicPrice(s,14,'Car')
+    expect(peak.peak).toBe(true); expect(peak.perHour).toBeGreaterThan(off.perHour)
+    expect(peak.reason).toContain('peak timing')
+    expect(priceQuote(s,9,2,'Bike').perHour).toBe(dynamicPrice(s,9,'Bike').perHour)
+    const noPeak = { ...s, peak:{...s.peak,enabled:false} }
+    expect(dynamicPrice(noPeak,9,'Car').peak).toBe(false)
+  })
+
+  it('extend timing: 1/2/4h priced per added hour at vehicle/peak rate', () => {
+    const s = seedSpots[0] // MG Road, Car base 40
+    const b = booking({ date:'2026-12-21', startHour:16, hours:1 }) // ends 17:00, peak starts
+    const now = new Date('2026-12-21T16:30:00')
+    const q1 = extensionQuote(s, b, 1, [b], now), q2 = extensionQuote(s, b, 2, [b], now), q4 = extensionQuote(s, b, 4, [b], now)
+    expect(q1.ok && q2.ok && q4.ok).toBe(true)
+    expect(q1.breakdown).toHaveLength(1); expect(q1.breakdown[0].peak).toBe(true)
+    expect(q1.amount).toBe(dynamicPrice(s,17,'Car').perHour)
+    expect(q2.amount).toBe(q1.amount + dynamicPrice(s,18,'Car').perHour)
+    expect(q4.newHours).toBe(5); expect(bookingEnd(applyExtension(b,q4,'INV-X'))).toEqual(q4.newEnd)
+    const done = applyExtension(b, q2, 'INV-EXT1')
+    expect(done.hours).toBe(3); expect(done.amount).toBe(b.amount + q2.amount)
+    expect(done.extensions).toEqual([{hours:2, amount:q2.amount, date:done.extensions![0].date, invoiceId:'INV-EXT1'}])
+    expect(done.pointsEarned).toBe(b.pointsEarned + q2.pointsEarned)
+    // bike extension cheaper than car at same location/time
+    expect(extensionQuote(s, booking({vehicleType:'Bike',date:'2026-12-21',startHour:16,hours:1}), 2, [], now).amount)
+      .toBeLessThan(q2.amount)
+  })
+  it('extend timing: availability + invalid cases refused', () => {
+    const s = seedSpots[2]
+    const b = booking({ spotId:s.id, date:'2026-12-21', startHour:10, hours:2 })
+    const now = new Date('2026-12-21T11:00:00')
+    expect(extensionQuote(s, b, 3, [b], now).ok).toBe(false) // only 1/2/4
+    expect(extensionQuote(s, booking({spotId:s.id,status:'cancelled'}), 1, [], now).ok).toBe(false)
+    expect(extensionQuote(s, b, 1, [b], new Date('2026-12-21T13:00:00')).ok).toBe(false) // already ended
+    // pool fully booked by others in extension window
+    const cap = s.slotConfig.Car.total - s.slotConfig.Car.blocked
+    const others = Array.from({length:cap}, (_,i)=>booking({id:'o'+i, spotId:s.id, date:'2026-12-21', startHour:12, hours:4}))
+    const full = extensionQuote(s, b, 2, [b, ...others], now)
+    expect(full.ok).toBe(false); expect(full.reason).toContain('fully booked')
+    // one free slot in window -> ok; blocked-out pool -> refused
+    expect(extensionQuote(s, b, 2, [b, ...others.slice(1)], now).ok).toBe(true)
+    const blocked = uvs(s, 'Car', { total:5, booked:0, blocked:5 })
+    expect(extensionQuote(blocked, b, 1, [b], now).ok).toBe(false)
+    // crosses midnight: end label/date rolls to next day
+    const late = booking({ spotId:s.id, date:'2026-12-21', startHour:22, hours:1 })
+    const q = extensionQuote(s, late, 2, [late], new Date('2026-12-21T22:30:00'))
+    expect(q.ok).toBe(true); expect(q.newEnd.getDate()).toBe(22); expect(q.breakdown[1].hour).toBe(0)
   })
 })

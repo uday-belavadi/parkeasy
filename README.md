@@ -54,6 +54,13 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 - 🔔 **Notifications** — booking, cancellation, top-up, and product alerts with unread badges
 - ⭐ **Reviews** — star breakdown chart, helpful votes, posting a review updates the location rating live
 
+- 📆 **Pre-book & recurring bookings** — one-tap **Tomorrow** date, or **Daily / Weekdays (Mon–Fri)** recurring series (3–30 bookings, weekends skipped for weekdays) at the same slot/time, paid once through checkout; every date gets its own booking + entry pass
+- ⚡ **EV charging by kWh** — add 10/20/30/50 kWh in booking, priced per kWh (**₹16/kWh** where EV charging is an amenity, ₹22/kWh elsewhere) with estimated charge time, included in quote/invoice/entry pass
+- 🧑‍✈️ **Valet + car-wash add-ons** — valet parking ₹99 and car wash ₹149 ticked in checkout, shown on booking, entry pass, and invoice
+- 💸 **Price comparison + cheapest-nearby alert** — home banner names the cheapest location for your vehicle right now (with next-cheapest), 🏆 badge on the cheapest card, one-tap alert to notifications, and a comparison table inside booking with savings/hr and switch-to-cheaper
+- 💬 **Support chat + lost-vehicle help** — floating Support button with topic chips (lost vehicle, refund, extend, EV, valet/wash, recurring, cheapest) and a local bot; **lost vehicle** replies with your exact slot, location, booking code, and Google Maps directions; chat persists locally
+- 🎁 **Referral — earn points** — every user gets a referral code (Profile → Refer & earn, copy or WhatsApp share); friend applies it at sign-up or in Profile and **both earn 200 points**; own-code and duplicate applications are rejected
+
 ### Admin
 - 🗂️ **Admin dashboard (clean redesign)** — proper tab bar (Overview / Locations & slots / Bookings / Users / Payments / Settings); stats and charts show only on Overview, each other section is its own panel with consistent spacing, the all-locations list lives inside Locations, and reset-demo sits in Settings instead of every tab
 - 📊 **Analytics dashboard** — occupancy by location, earnings by day, demand-by-hour chart, average rating, EV coverage, busiest location
@@ -75,7 +82,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 27 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority selection, admin slot edits, Hubli-Dharwad locations, directions, date/time availability, monthly pass, saved plates, owner earnings, i18n)
+npm test        # 32 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority, admin slots, Hubli-Dharwad, monthly pass, owner, i18n, recurring, EV kWh, add-ons, cheapest-nearby, support bot, referral)
 npm run build   # production build to dist/
 ```
 

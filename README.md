@@ -36,6 +36,7 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 ### Booking & pricing
 - 💸 **Dynamic pricing engine** — per-vehicle base price set by admin (Bike/Car/EV/SUV/Van each have their own ₹/hr), timing surge during admin-configured peak windows, high-occupancy surge, low-demand and night discounts, with separate availability + price per vehicle and the reason shown on every card and quote before booking
 - 🧾 **Transparent quote** — base, dynamic multiplier, long-stay discount (−8% at 4h, −15% at 8h), points redemption, total
+- 🎯 **Choose your exact slot by priority** — visual slot grid for the chosen location + vehicle type (free / occupied / blocked) with per-slot attributes (🚪 near entry + walking distance, ⚡ EV charger, ☂️ covered, 📹 CCTV, 🏁 ground floor, 🛗 near lift, ↔️ wide) and per-slot premium/discount ₹/hr; priority chips (**⭐ Recommended, 🚪 Nearest entry, 💸 Cheapest, ⚡ EV charger, ☂️ Covered, 🏁 Ground floor**) auto-highlight and pre-select the best matching free slot, or tap any free slot yourself — the selected slot, priority, and attributes are saved on the booking, entry pass, invoice, and admin bookings, and that slot shows occupied for overlapping bookings
 - 📱 **QR-style entry pass** — deterministic pass pattern generated from the booking code, with assigned slot (e.g. `C1-043`)
 - 🎟️ **My bookings** — upcoming / past / cancelled tabs, **extend parking time by +1 / +2 / +4 hours** from My Bookings, the user dashboard, or the entry pass — each added hour is priced at that hour's current vehicle/peak-timing rate with a per-hour breakdown, the same slot is kept, availability in the extended window is checked before payment, and payment goes through the Wallet/UPI/Card + OTP checkout with invoice, loyalty points, and a notification, cancel with policy refunds (full ≥2h before, 50% within 2h)
 - 👛 **Wallet** — top-ups with 5% cashback on ₹500+, full transaction history
@@ -49,7 +50,10 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 - ➕ **Add location** — admin creates a location (name, area, address, zone, type, icon, distance, monthly pass, map position, amenities) with **separate slots + price per vehicle type** (Bike / Car / EV Car / SUV / Van; 0 slots = not offered); it is live for users instantly and persists across reloads
 - 🚗 **Per-vehicle slot pools** — every location has separate Bike/Car/EV/SUV/Van total, booked, blocked and ₹/hr price; admin edits each pool in a table, users see separate availability + price per vehicle on every card and in booking, and a booking consumes only that vehicle type's pool
 - ⏰ **Timing (peak) pricing** — admin sets morning/evening peak windows and % increase per location; the surge price is shown to users before booking (card chips, start-hour options, quote breakdown) using the exact same calculation as admin
-- 🧩 **Slot layout editor** — per-vehicle visual slot grid (free / occupied / blocked), click to block slots for maintenance, configurable columns; blocked slots reduce that vehicle type's availability everywhere
+- 🧩 **Slot layout editor — full slot control** — per-vehicle visual slot grid (free / occupied / blocked, user-selected slots show their booking code); **click an empty ＋ cell to create a new slot there** (choose vehicle type, label, premium ₹/hr, attributes: near entry / EV charger / covered / CCTV / wide, and status), **click any slot to edit** its label, premium, attributes, or status (free / blocked / occupied), or **delete** it; configurable columns; blocked/deleted slots reduce that vehicle type's availability everywhere
+- ✏️ **Edit / delete locations** — rename and update area, address, zone, type, icon, distance, monthly pass, and amenities, or delete a location entirely (booking history is kept)
+- ⚙️ **Site settings** — announcement banner, maintenance mode (blocks new bookings with your message), and support email, applied instantly for users
+- 👥 **Users / bookings / payments control** — promote/demote, enable/disable, wallet ±₹100 adjustments; cancel or mark bookings completed; refund any payment
 - 💾 **Persistence** — spots, bookings, wallet, points, favourites, reviews, and notifications survive reloads via `localStorage`; old saved data is auto-upgraded to the new schema
 
 ## Tech Stack
@@ -61,7 +65,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 17 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments)
+npm test        # 21 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority selection, admin slot edits)
 npm run build   # production build to dist/
 ```
 

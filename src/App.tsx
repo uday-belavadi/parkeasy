@@ -49,6 +49,7 @@ export default function App() {
   const [otpStep, setOtpStep] = useState(false); const [otpInput, setOtpInput] = useState(''); const [otpCode, setOtpCode] = useState('')
   const [invoice, setInvoice] = useState<Payment | null>(null)
   const [extendFor, setExtendFor] = useState<Booking | null>(null); const [extendHours, setExtendHours] = useState<number>(1)
+  const [dashTab, setDashTab] = useState<'overview'|'bookings'|'favourites'|'alerts'|'profile'>('overview')
   const [adminTab, setAdminTab] = useState<'overview'|'locations'|'bookings'|'users'|'payments'|'settings'>('overview')
   const [settings, setSettings] = useState<SiteSettings>(() => ({ ...defaultSettings(), ...load('settings', {}) }))
   const [slotEditor, setSlotEditor] = useState<null | { isNew: boolean; offset: number; slotId: string;
@@ -489,43 +490,134 @@ export default function App() {
     </main>}
 
 
-    {view === 'dashboard' && currentUser && <main className="page wide"><h2>📊 {isAdmin ? 'Admin' : 'User'} dashboard — {currentUser.name}</h2>
-      {(() => { const s = userStats(bookings, payments, currentUser.id); return <div className="stats">
-        <div><strong>{s.upcoming}</strong><small>Active bookings</small></div>
-        <div><strong>{s.total}</strong><small>Total bookings</small></div>
-        <div><strong>{inr(wallet)}</strong><small>Wallet balance</small></div>
-        <div><strong>{tier.icon} {points}</strong><small>{tier.name} loyalty points</small></div>
-        <div><strong>{inr(s.spent)}</strong><small>Total paid</small></div>
-        <div><strong>{favourites.length}</strong><small>Favourite locations</small></div></div> })()}
-      <div className="topup">
-        <button className="primary" onClick={() => setView('home')}>🔍 Book parking</button>
-        <button onClick={() => setView('bookings')}>🎟️ My bookings</button>
-        <button onClick={() => setView('wallet')}>👛 Wallet & top-up</button>
-        <button onClick={() => setView('payments')}>💳 Payments & invoices</button>
-        {isAdmin && <button onClick={() => setView('admin')}>🛠️ Admin panel</button>}
-      </div>
-      <h3>Upcoming bookings</h3>
-      {bookings.filter(b=>b.userId===currentUser.id && b.status==='confirmed').slice(0,5).map(b =>
-        <article key={b.id} className="rowcard"><div className="grow"><strong>{b.spotName}</strong>
-          <p className="muted">{b.code} · slot {b.slot}{slotDetail(b)} · {b.date} {b.startHour}:00 → ends {endLabel(b)} · {b.hours}h · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
-          <button onClick={() => setPass(b)}>📱 Pass</button>
-          <button className="primary" onClick={() => extend(b)}>⏰ Extend time</button></article>)}
-      {bookings.filter(b=>b.userId===currentUser.id && b.status==='confirmed').length===0 && <p className="empty">No active bookings yet.</p>}
-      <h3>❤️ Favourites</h3>
-      {spots.filter(s=>favourites.includes(s.id)).map(s =>
-        <article key={s.id} className="rowcard"><div className="grow"><strong>{s.image} {s.name}</strong>
-          <p className="muted">{s.area} · {available(s)} free · Car {inr(dynamicPrice(s, new Date().getHours(), 'Car').perHour)}/hr now</p></div>
-          <button className="primary" onClick={() => openSpot(s)}>Book</button></article>)}
-      {favourites.length===0 && <p className="muted">Tap 🤍 on any location to save it here.</p>}
-      <h3>👤 Profile</h3>
-      <div className="form">
-        <label>Name<input value={profile.name} onChange={e=>setProfile({...profile,name:e.target.value})} /></label>
-        <label>Phone<input value={profile.phone} onChange={e=>setProfile({...profile,phone:e.target.value})} /></label>
-        <label>Vehicle<input value={profile.vehicle} onChange={e=>setProfile({...profile,vehicle:e.target.value})} /></label>
-        <label>Email<input value={currentUser.email} disabled /></label>
-        <label>Role<input value={currentUser.role} disabled /></label>
-        <button className="primary" onClick={() => { setUsers(users.map(u=>u.id===currentUser.id?{...u,...profile}:u)); setVehicle(profile.vehicle); setToast('✅ Profile updated') }}>Save profile</button>
-      </div>
+    {view === 'dashboard' && currentUser && <main className="page dashpage">
+      {(() => { const s = userStats(bookings, payments, currentUser.id)
+        const upcoming = bookings.filter(b => b.userId === currentUser.id && b.status === 'confirmed')
+        const next = upcoming[0]
+        const favSpots = spots.filter(x => favourites.includes(x.id))
+        const initials = currentUser.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
+        const tabs = [
+          ['overview', '📊 Overview'], ['bookings', `🎟️ Bookings${upcoming.length ? ` (${upcoming.length})` : ''}`],
+          ['favourites', `❤️ Favourites${favSpots.length ? ` (${favSpots.length})` : ''}`],
+          ['alerts', `🔔 Notifications${unread ? ` (${unread})` : ''}`], ['profile', '👤 Profile'],
+        ] as const
+        return <div className="dashlayout">
+          <aside className="dashside">
+            <div className="dashuser"><span className="avatar">{initials}</span>
+              <div><strong>{currentUser.name}</strong><small>{currentUser.email}</small>
+              <span className="badge blue">{tier.icon} {tier.name} member</span></div></div>
+            <nav className="dashnav" aria-label="Dashboard sections">
+              {tabs.map(([id, label]) => <button key={id}
+                className={dashTab === id ? 'dashlink active' : 'dashlink'}
+                onClick={() => setDashTab(id)}>{label}</button>)}
+              <button className="dashlink" onClick={() => setView('wallet')}>👛 Wallet & top-up</button>
+              <button className="dashlink" onClick={() => setView('payments')}>💳 Payments & invoices</button>
+              {isAdmin && <button className="dashlink" onClick={() => setView('admin')}>🛠️ Admin panel</button>}
+            </nav>
+            <div className="sidewallet"><small>Wallet balance</small><strong>{inr(wallet)}</strong>
+              <small>{points} loyalty points · {inr(Math.floor(points / 100) * 10)} value</small>
+              <button className="primary" onClick={() => setView('wallet')}>Add money</button></div>
+          </aside>
+
+          <section className="dashmain">
+            <div className="dashhead"><div>
+              <h2>Hi, {currentUser.name.split(' ')[0]} 👋</h2>
+              <p className="muted">{next ? `Your next parking is at ${next.spotName}.` : 'No active booking — find a spot in seconds.'}</p></div>
+              <button className="primary" onClick={() => setView('home')}>🔍 Book parking</button></div>
+
+            {dashTab === 'overview' && <>
+              <div className="statgrid">
+                <div className="statcard"><span>🎟️</span><strong>{s.upcoming}</strong><small>Active bookings</small></div>
+                <div className="statcard"><span>👛</span><strong>{inr(wallet)}</strong><small>Wallet balance</small></div>
+                <div className="statcard"><span>{tier.icon}</span><strong>{points} pts</strong>
+                  <small>{tier.name}{tier.next ? ` · ${tier.next - points} to next tier` : ' · top tier'}</small></div>
+                <div className="statcard"><span>💳</span><strong>{inr(s.spent)}</strong><small>Total paid · {s.total} bookings</small></div>
+              </div>
+
+              <section className="panel">
+                <div className="panelhead"><h3>Next booking</h3>
+                  {upcoming.length > 0 && <button className="link" onClick={() => setDashTab('bookings')}>View all →</button>}</div>
+                {next ? <article className="nextcard"><div className="grow">
+                    <strong>{next.spotName}</strong> <span className="badge green">confirmed</span>
+                    <p className="muted">Slot <b>{next.slot}</b>{slotDetail(next)} · {next.vehicle} ({next.vehicleType})</p>
+                    <p className="muted">📅 {next.date} · {next.startHour}:00 → ends {endLabel(next)} · {next.hours}h · {inr(next.amount)} via {next.paymentMethod || 'Wallet'} · {next.code}</p></div>
+                    <div className="rowactions"><button onClick={() => setPass(next)}>📱 Entry pass</button>
+                    <button className="primary" onClick={() => extend(next)}>⏰ Extend time</button></div></article>
+                  : <div className="emptystate"><p>No active bookings yet.</p>
+                    <button className="primary" onClick={() => setView('home')}>Find parking</button></div>}
+              </section>
+
+              <div className="dashcols">
+                <section className="panel"><div className="panelhead"><h3>👛 Wallet & loyalty</h3>
+                  <button className="link" onClick={() => setView('wallet')}>Open →</button></div>
+                  <p className="bigamount">{inr(wallet)}</p>
+                  <p className="muted">{tier.icon} {tier.name} · {points} points ({inr(Math.floor(points / 100) * 10)} off value)</p>
+                  <div className="occ"><div style={{ width: Math.min(100, tier.next ? points / tier.next * 100 : 100) + '%' }} /></div>
+                  <p className="muted">{tier.next ? `${tier.next - points} points to the next tier` : 'Top tier reached 🎉'}</p></section>
+                <section className="panel"><div className="panelhead"><h3>❤️ Favourites</h3>
+                  {favSpots.length > 0 && <button className="link" onClick={() => setDashTab('favourites')}>View all →</button>}</div>
+                  {favSpots.slice(0, 3).map(x => <div key={x.id} className="minirow">
+                    <span>{x.image} <b>{x.name}</b><small>{available(x)} free · Car {inr(dynamicPrice(x, new Date().getHours(), 'Car').perHour)}/hr now</small></span>
+                    <button className="primary" onClick={() => openSpot(x)}>Book</button></div>)}
+                  {favSpots.length === 0 && <p className="muted">Tap 🤍 on any location to save it here for one-tap booking.</p>}</section>
+              </div>
+
+              <section className="panel"><div className="panelhead"><h3>🔔 Latest notifications</h3>
+                <button className="link" onClick={() => setDashTab('alerts')}>View all →</button></div>
+                {notices.slice(0, 3).map(n => <div key={n.id} className="minirow">
+                  <span>{n.icon} <b>{n.title}</b><small>{n.body}</small></span><small className="muted">{n.date}</small></div>)}
+                {notices.length === 0 && <p className="muted">No notifications yet.</p>}</section>
+            </>}
+
+            {dashTab === 'bookings' && <section className="panel">
+              <div className="panelhead"><h3>🎟️ Upcoming bookings</h3>
+                <button className="link" onClick={() => setView('bookings')}>Past & cancelled →</button></div>
+              {upcoming.map(b => <article key={b.id} className="listrow"><div className="grow">
+                <strong>{b.spotName}</strong> <span className="badge blue">{b.code}</span>
+                <p className="muted">Slot {b.slot}{slotDetail(b)} · {b.date} {b.startHour}:00 → ends {endLabel(b)} · {b.hours}h · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
+                <div className="rowactions"><button onClick={() => setPass(b)}>📱 Pass</button>
+                <button className="primary" onClick={() => extend(b)}>⏰ Extend</button>
+                <button className="danger" onClick={() => cancel(b)}>Cancel</button></div></article>)}
+              {upcoming.length === 0 && <div className="emptystate"><p>No active bookings yet.</p>
+                <button className="primary" onClick={() => setView('home')}>Find parking</button></div>}
+            </section>}
+
+            {dashTab === 'favourites' && <section className="panel">
+              <div className="panelhead"><h3>❤️ Favourite locations</h3></div>
+              {favSpots.map(x => <article key={x.id} className="listrow"><div className="grow">
+                <strong>{x.image} {x.name}</strong>
+                <p className="muted">{x.area} · {available(x)} free · Car {inr(dynamicPrice(x, new Date().getHours(), 'Car').perHour)}/hr now · ⭐ {x.rating}</p></div>
+                <div className="rowactions"><button onClick={() => toggleFav(x.id, x.name)}>Remove</button>
+                <button className="primary" onClick={() => openSpot(x)}>Book</button></div></article>)}
+              {favSpots.length === 0 && <p className="muted">No favourites yet. Tap 🤍 on any location on the home page.</p>}
+            </section>}
+
+            {dashTab === 'alerts' && <section className="panel">
+              <div className="panelhead"><h3>🔔 Notifications</h3>
+                {notices.length > 0 && <button className="link"
+                  onClick={() => setNotices(notices.map(n => ({ ...n, read: true })))}>Mark all read</button>}</div>
+              {notices.map(n => <article key={n.id} className={n.read ? 'listrow' : 'listrow unreadrow'}>
+                <span className="noticeicon">{n.icon}</span>
+                <div className="grow"><strong>{n.title}</strong><p className="muted">{n.body}</p>
+                <small className="muted">{n.date}</small></div>
+                {!n.read && <button onClick={() => setNotices(notices.map(x => x.id === n.id ? { ...x, read: true } : x))}>Mark read</button>}
+              </article>)}
+              {notices.length === 0 && <p className="muted">No notifications yet.</p>}
+            </section>}
+
+            {dashTab === 'profile' && <section className="panel">
+              <div className="panelhead"><h3>👤 Profile</h3><span className="badge blue">{currentUser.role}</span></div>
+              <div className="profilegrid">
+                <label>Name<input value={profile.name} onChange={e => setProfile({ ...profile, name: e.target.value })} /></label>
+                <label>Phone<input value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} /></label>
+                <label>Vehicle number<input value={profile.vehicle} onChange={e => setProfile({ ...profile, vehicle: e.target.value })} /></label>
+                <label>Email<input value={currentUser.email} disabled /></label>
+              </div>
+              <button className="primary" onClick={() => { setUsers(users.map(u => u.id === currentUser.id ? { ...u, ...profile } : u)); setVehicle(profile.vehicle); setToast('✅ Profile updated') }}>Save profile</button>
+            </section>}
+          </section>
+        </div>
+      })()}
     </main>}
 
     {view === 'payments' && currentUser && <main className="page wide"><h2>💳 Payments & invoices</h2>
@@ -555,8 +647,15 @@ export default function App() {
       </article>)}
     </main>}
 
-    {view === 'admin' && isAdmin && <main className="page wide"><h2>🛠️ Admin dashboard</h2>
-      <div className="topup">{(['overview','locations','bookings','users','payments','settings'] as const).map(tab => <button key={tab} className={adminTab===tab?'chip active':'chip'} onClick={()=>setAdminTab(tab)}>{tab[0].toUpperCase()+tab.slice(1)}</button>)}</div>
+    {view === 'admin' && isAdmin && <main className="page dashpage">
+      <div className="dashhead"><div><h2>🛠️ Admin dashboard</h2>
+        <p className="muted">Locations, slots, bookings, users and payments — one section at a time.</p></div>
+        <button onClick={() => setView('dashboard')}>👤 User view</button></div>
+      <div className="admintabs" role="tablist" aria-label="Admin sections">{(['overview','locations','bookings','users','payments','settings'] as const).map(tab =>
+        <button key={tab} role="tab" aria-selected={adminTab === tab}
+          className={adminTab === tab ? 'admintab active' : 'admintab'}
+          onClick={() => setAdminTab(tab)}>{({overview:'📊 Overview',locations:'🅿️ Locations & slots',bookings:'🎟️ Bookings',users:'👥 Users',payments:'💳 Payments',settings:'⚙️ Settings'} as const)[tab]}</button>)}</div>
+      {adminTab === 'overview' && <>
       <div className="stats">
         <div><strong>{stats.totalSpots}</strong><small>Locations</small></div>
         <div><strong>{stats.occupied}/{stats.totalSlots}</strong><small>Slots occupied ({stats.occupancyPct}%)</small></div>
@@ -585,7 +684,9 @@ export default function App() {
         </section>
       </div>
 
-      {adminTab === 'locations' && <>
+      </>}
+
+      {adminTab === 'locations' && <section className="panel adminpanel">
       <h3>➕ Add new location</h3>
       <div className="form">
         <label>Name*<input value={newLoc.name} placeholder="e.g. Rajajinagar Metro Parking" onChange={e=>setNewLoc({...newLoc,name:e.target.value})} /></label>
@@ -696,7 +797,6 @@ export default function App() {
           <button key={'empty'+k} className="slotcell emptycell" title={`Empty space — click to create a ${adminVehicle} slot here`}
             onClick={() => openNewSlot(k)}>＋<br /><small>empty</small></button>)}
       </div></> })()}
-      </>}
 
       {slotEditor && <div className="chartcard" style={{margin:'16px 0'}}>
         <h4>{slotEditor.isNew ? `➕ Create slot in empty space (${admin.name})` : `✏️ Edit slot ${slotEditor.label}`}</h4>
@@ -734,28 +834,30 @@ export default function App() {
         <button onClick={() => { setAdminSpot(s.id); setAdminTab('locations') }}>Edit slots/prices</button>
       </article>)}
 
-      {adminTab === 'bookings' && <><h3>All bookings ({bookings.length})</h3>
+      </section>}
+
+      {adminTab === 'bookings' && <section className="panel adminpanel"><h3>All bookings ({bookings.length})</h3>
         {bookings.length===0 && <p className="empty">No bookings yet.</p>}
         {bookings.map(b => <article key={b.id} className="rowcard"><div className="grow"><strong>{b.spotName}</strong> <span className="badge blue">{b.code}</span>
           <p className="muted">{b.userName || 'Guest'} · {b.vehicle} ({b.vehicleType}) · selected slot <b>{b.slot}</b>{slotDetail(b)} · {b.date} {b.startHour}:00 · {inr(b.amount)} via {b.paymentMethod || 'Wallet'}</p></div>
           <span className={b.status==='confirmed'?'badge green':'badge red'}>{b.status}</span>
-          {b.status==='confirmed' && <><button onClick={()=>setBookings(bookings.map(x=>x.id===b.id?{...x,status:'completed'}:x))}>✅ Complete</button><button className="danger" onClick={()=>cancel(b)}>Cancel</button></>}</article>)}</>}
-      {adminTab === 'users' && <><h3>Users ({users.length})</h3>
+          {b.status==='confirmed' && <><button onClick={()=>setBookings(bookings.map(x=>x.id===b.id?{...x,status:'completed'}:x))}>✅ Complete</button><button className="danger" onClick={()=>cancel(b)}>Cancel</button></>}</article>)}</section>}
+      {adminTab === 'users' && <section className="panel adminpanel"><h3>Users ({users.length})</h3>
         {users.map(u => <article key={u.id} className="rowcard"><div className="grow"><strong>{u.role==='admin'?'🛠️':'👤'} {u.name}</strong>
           <p className="muted">{u.email} · {u.phone} · {u.vehicle} · wallet {inr(u.wallet)} · {u.points} pts · joined {u.createdAt}</p></div>
           <span className={u.active?'badge green':'badge red'}>{u.active?'active':'disabled'}</span>
           <button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:x.wallet+100}:x))}>+₹100 wallet</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,wallet:Math.max(0,x.wallet-100)}:x))}>−₹100</button><button onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,role:x.role==='admin'?'user':'admin'}:x))}>Make {u.role==='admin'?'user':'admin'}</button>
           <button className="danger" disabled={u.id===currentUser?.id} onClick={()=>setUsers(users.map(x=>x.id===u.id?{...x,active:!x.active}:x))}>{u.active?'Disable':'Enable'}</button>
-        </article>)}</>}
-      {adminTab === 'payments' && <><h3>All payments ({payments.length}) · collected {inr(payments.filter(p=>p.status==='success').reduce((a,p)=>a+p.amount,0))}</h3>
+        </article>)}</section>}
+      {adminTab === 'payments' && <section className="panel adminpanel"><h3>All payments ({payments.length}) · collected {inr(payments.filter(p=>p.status==='success').reduce((a,p)=>a+p.amount,0))}</h3>
         {payments.length===0 && <p className="empty">No payments yet.</p>}
         {payments.map(pay => <article key={pay.id} className="rowcard"><div className="grow"><strong>{pay.label}</strong> <span className="badge blue">{pay.invoiceId}</span>
           <p className="muted">{pay.userName} · {pay.method} ({pay.detail}) · {pay.date}</p></div>
           <strong>{inr(pay.amount)}</strong><span className={pay.status==='success'?'badge green':'badge red'}>{pay.status}</span>
           <button onClick={()=>setInvoice(pay)}>🧾 Invoice</button>
-          {pay.status==='success' && <button className="danger" onClick={()=>refundPayment(pay)}>Refund</button>}</article>)}</>}
+          {pay.status==='success' && <button className="danger" onClick={()=>refundPayment(pay)}>Refund</button>}</article>)}</section>}
       
-      {adminTab === 'settings' && <><h3>⚙️ Site settings</h3>
+      {adminTab === 'settings' && <section className="panel adminpanel"><h3>⚙️ Site settings</h3>
         <div className="form" style={{display:'grid',maxWidth:640}}>
           <label>Announcement banner (blank = hidden)<input value={settings.announcement}
             onChange={e=>setSettings({...settings,announcement:e.target.value})} placeholder="e.g. 🎉 20% off monthly passes this week" /></label>
@@ -766,8 +868,8 @@ export default function App() {
           <label>Support email<input value={settings.supportEmail}
             onChange={e=>setSettings({...settings,supportEmail:e.target.value})} /></label>
         </div>
-        <p className="muted">Settings save automatically in this browser and apply instantly for users.</p></>}
-      <button className="danger" onClick={resetDemo}>Reset demo data</button>
+        <p className="muted">Settings save automatically in this browser and apply instantly for users.</p></section>}
+      {adminTab === 'settings' && <button className="danger" onClick={resetDemo}>Reset demo data</button>}
     </main>}
 
     {pass && <div className="overlay" onClick={() => setPass(null)}>

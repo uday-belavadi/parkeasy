@@ -163,3 +163,34 @@ footer{text-align:center;color:#64748b;padding:28px 5vw;border-top:1px solid #1e
   .rowactions button{flex:1 1 auto}
   .admintab{flex:1 1 30%}
 }
+
+/* --- Hubli-Dharwad: photo placeholders + light mode --- */
+.spotphoto{height:110px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin-bottom:14px;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.45)}
+.spotphoto span{font-size:44px;line-height:1}
+.spotphoto small{font-weight:700;letter-spacing:.4px}
+.modalphoto{height:130px;margin-top:8px}
+a{color:#60a5fa}
+.app.light{background:#f1f5f9;color:#0f172a;min-height:100vh}
+.app.light header{background:rgba(255,255,255,.94);border-bottom-color:#cbd5e1}
+.app.light .brand small,.app.light .muted,.app.light .hero p,.app.light .filters{color:#475569}
+.app.light .hero{background:radial-gradient(900px 400px at 20% 0%,#bfdbfe,transparent),linear-gradient(#eff6ff,#f8fafc)}
+.app.light button{background:#fff;border-color:#cbd5e1;color:#0f172a}
+.app.light button.primary,.app.light nav button.active,.app.light .chip.active,.app.light .dashlink.active,.app.light .admintab.active{background:#2563eb;border-color:#2563eb;color:#fff}
+.app.light .danger{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+.app.light input,.app.light select{background:#fff;border-color:#cbd5e1;color:#0f172a}
+.app.light .card,.app.light .rowcard,.app.light .panel,.app.light .dashside,.app.light .statcard,
+.app.light .chartcard,.app.light .stats div,.app.light .admintabs{background:#fff;border-color:#e2e8f0;box-shadow:0 4px 18px rgba(15,23,42,.05)}
+.app.light .modal{background:#fff;border-color:#e2e8f0;color:#0f172a}
+.app.light .quote,.app.light .summary,.app.light .invoice,.app.light .sidewallet,
+.app.light .nextcard,.app.light .adminpanel .rowcard{background:#f8fafc;border-color:#e2e8f0}
+.app.light .amen span,.app.light .vchip{background:#eef2ff;border-color:#e0e7ff;color:#3730a3}
+.app.light .occ,.app.light .bar{background:#e2e8f0}
+.app.light .citymap{background:radial-gradient(600px 300px at 50% 45%,#dbeafe,#eff6ff 70%),#eff6ff;border-color:#bfdbfe}
+.app.light .maplabel{color:#64748b}
+.app.light .suggestions{background:#fff;border-color:#e2e8f0}
+.app.light .suggestions button:hover{background:#eff6ff}
+.app.light .txn,.app.light .listrow,.app.light .minirow,.app.light .review{border-color:#e2e8f0}
+.app.light .dashlink,.app.light .admintab{color:#334155;background:transparent;border-color:transparent}
+.app.light .dashlink:hover,.app.light .admintab:hover{background:#eff6ff}
+.app.light footer{color:#64748b;border-top-color:#e2e8f0}
+.app.light a{color:#1d4ed8}

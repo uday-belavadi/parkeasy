@@ -281,3 +281,63 @@ describe('Hubli-Dharwad + suggested features', () => {
     expect(tr('kn','tagline')).toContain('ಹುಬ್ಬಳ್ಳಿ')
   })
 })
+
+describe('recurring, EV, add-ons, cheapest, support, referral', () => {
+  it('pre-book tomorrow + recurring daily/weekdays dates', async () => {
+    const { recurringDates, tomorrow, addDays } = await import('./logic')
+    expect(tomorrow(new Date('2026-12-21T10:00:00'))).toBe('2026-12-22')
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
+    expect(recurringDates('2026-12-21', 'once', 7)).toEqual(['2026-12-21'])
+    expect(recurringDates('2026-12-21', 'daily', 3)).toEqual(['2026-12-21','2026-12-22','2026-12-23'])
+    // 2026-12-25 is Friday, 26-27 weekend -> weekdays skips to Mon 28
+    expect(recurringDates('2026-12-25', 'weekdays', 3)).toEqual(['2026-12-25','2026-12-28','2026-12-29'])
+    expect(recurringDates('2026-12-26', 'weekdays', 2)).toEqual(['2026-12-28','2026-12-29'])
+  })
+  it('EV charging kWh price + valet/car-wash add-ons', async () => {
+    const { evChargingQuote, evPricePerKwh, addOnQuote, addOnLabel, ADD_ON_PRICES } = await import('./logic')
+    const evSpot = seedSpots.find(s => s.amenities.includes('EV charging'))!
+    const plain = seedSpots.find(s => !s.amenities.includes('EV charging'))!
+    expect(evPricePerKwh(evSpot)).toBe(16); expect(evPricePerKwh(plain)).toBe(22)
+    expect(evChargingQuote(evSpot, 20)).toMatchObject({ kwh: 20, pricePerKwh: 16, amount: 320 })
+    const a = addOnQuote(evSpot, { valet: true, carWash: true, evKwh: 10 })
+    expect(a.total).toBe(ADD_ON_PRICES.valet + ADD_ON_PRICES.carWash + 160)
+    expect(addOnLabel(a)).toContain('Valet'); expect(addOnLabel(a)).toContain('10 kWh')
+    expect(addOnQuote(evSpot, {}).total).toBe(0)
+  })
+  it('price comparison + cheapest nearby alert', async () => {
+    const { priceComparison, cheapestNearby } = await import('./logic')
+    const rows = priceComparison(seedSpots, 'Car', 14)
+    expect(rows.length).toBeGreaterThan(5)
+    expect(rows[0].perHour).toBe(Math.min(...rows.map(r => r.perHour)))
+    const c = cheapestNearby(seedSpots, 'Car', 14, rows[rows.length - 1].spot.id)
+    expect(c.cheapest!.spot.id).toBe(rows[0].spot.id)
+    expect(c.savingPerHour).toBe(rows[rows.length - 1].perHour - rows[0].perHour)
+    expect(cheapestNearby(seedSpots, 'Car', 14, rows[0].spot.id).isCheapest).toBe(true)
+    expect(c.alert).toContain('cheaper')
+  })
+  it('support bot: lost vehicle, refund, EV, recurring', async () => {
+    const { supportReply, lostVehicleHelp } = await import('./logic')
+    const b = booking({ userId: 'u-demo', slot: 'CC-G-007', vehicle: 'KA 25 MN 1234' })
+    const lost = supportReply('I lost my vehicle', { bookings: [b], spots: seedSpots, userId: 'u-demo' })
+    expect(lost).toContain('CC-G-007'); expect(lost).toContain('KA 25 MN 1234')
+    expect(lostVehicleHelp([], seedSpots, 'u-demo')).toContain('No active booking')
+    expect(supportReply('refund please')).toContain('full refund')
+    expect(supportReply('EV charging price?')).toContain('kWh')
+    expect(supportReply('daily recurring booking')).toContain('Weekdays')
+    expect(supportReply('valet and car wash')).toContain('₹99')
+  })
+  it('referral: code, both earn points, self/duplicate rejected', async () => {
+    const { referralCodeFor, applyReferral, REFERRAL_POINTS } = await import('./logic')
+    const [demo, admin] = seedUsers
+    const code = referralCodeFor(demo)
+    expect(code).toMatch(/^PE-[A-Z]{4}-[A-Z0-9]{4}$/)
+    const r = applyReferral(seedUsers, code.toLowerCase(), admin.id)
+    expect(r.ok).toBe(true)
+    expect(r.users.find(u => u.id === demo.id)!.points).toBe(demo.points + REFERRAL_POINTS)
+    expect(r.users.find(u => u.id === admin.id)!.points).toBe(admin.points + REFERRAL_POINTS)
+    expect(r.users.find(u => u.id === admin.id)!.referredBy).toBe(demo.id)
+    expect(applyReferral(seedUsers, code, demo.id).ok).toBe(false) // own code
+    expect(applyReferral(r.users, code, admin.id).ok).toBe(false) // already applied
+    expect(applyReferral(seedUsers, 'PE-NOPE-0000', admin.id).ok).toBe(false)
+  })
+})

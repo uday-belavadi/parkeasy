@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots } from './logic'
+import { seedSpots, searchSpots, bookingCost, refundFor, available, analytics, dynamicPrice, priceQuote, suggestions, qrPattern, bookingCode, loyaltyTier, upgradeSpots, seedUsers, authenticate, validEmail, validPhone, validUpi, validCard, makeOtp, invoiceText, userStats } from './logic'
 
 const booking = (over = {}) => ({ id:'b1', code:'PE-ABC123', spotId:'s1', spotName:'x', vehicle:'KA01', vehicleType:'Car' as const, date:'2026-12-21', startHour:10, hours:2, amount:80, baseAmount:80, discount:0, slot:'C1-043', status:'confirmed' as const, createdAt:'', pointsEarned:8, ...over })
 
@@ -54,5 +54,22 @@ describe('ParkEasy logic', () => {
     const old = [{ ...seedSpots[0], pricePerHour: 99 }] as never[]
     const up = upgradeSpots(old)
     expect(up).toHaveLength(seedSpots.length); expect(up[0].pricePerHour).toBe(99); expect(up[0].zone).toBe('Central')
+  })
+
+  it('auth: demo user and admin login, wrong password rejected', () => {
+    expect(authenticate(seedUsers,'user@parkeasy.in','user123')?.role).toBe('user')
+    expect(authenticate(seedUsers,'admin@parkeasy.in','admin123')?.role).toBe('admin')
+    expect(authenticate(seedUsers,'user@parkeasy.in','wrong')).toBeNull()
+    expect(validEmail('a@b.in')).toBe(true); expect(validEmail('nope')).toBe(false)
+    expect(validPhone('9876543210')).toBe(true); expect(validPhone('12345')).toBe(false)
+  })
+  it('payments: UPI/card validation, OTP, invoice, user stats', () => {
+    expect(validUpi('uday@okhdfc')).toBe(true); expect(validUpi('uday')).toBe(false)
+    expect(validCard('4242 4242 4242 4242','12/28','123')).toBe(true)
+    expect(validCard('4242 4242 4242 4241','12/28','123')).toBe(false)
+    expect(makeOtp('x')).toMatch(/^\d{6}$/)
+    const pay = { id:'p1', invoiceId:'INV-ABC123', userId:'u-demo', userName:'Uday', label:'Parking', amount:80, method:'UPI' as const, detail:'uday@okhdfc', status:'success' as const, date:'2026-12-20' }
+    expect(invoiceText(pay)).toContain('INV-ABC123')
+    expect(userStats([booking({userId:'u-demo'})],[pay],'u-demo').spent).toBe(80)
   })
 })

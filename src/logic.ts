@@ -8,12 +8,13 @@ export interface Spot {
   openHour: number; closeHour: number; monthlyPass: number; clearanceM: number;
 }
 export interface Booking {
+  userId?: string; userName?: string; paymentId?: string; paymentMethod?: PaymentMethod;
   id: string; code: string; spotId: string; spotName: string; vehicle: string; vehicleType: VehicleType;
   date: string; startHour: number; hours: number; amount: number; baseAmount: number; discount: number;
   slot: string; status: 'confirmed' | 'cancelled' | 'completed'; createdAt: string; pointsEarned: number;
 }
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
-export interface Txn { id: string; label: string; amount: number; date: string }
+export interface Txn { id: string; label: string; amount: number; date: string; userId?: string; method?: PaymentMethod; status?: 'success'|'refunded'|'pending'; invoiceId?: string }
 export interface Notice { id: string; icon: string; title: string; body: string; date: string; read: boolean }
 
 export const VEHICLES: { type: VehicleType; icon: string; multiplier: number }[] = [
@@ -164,3 +165,51 @@ export const inr = (n:number) => '₹' + n.toLocaleString('en-IN')
 /** Merge saved spots with new seed fields so old localStorage data upgrades cleanly. */
 export const upgradeSpots = (saved: Spot[]): Spot[] =>
   seedSpots.map(seed => ({ ...seed, ...(saved.find(s=>s.id===seed.id) || {}), x: seed.x, y: seed.y, zone: seed.zone, vehicles: seed.vehicles, monthlyPass: seed.monthlyPass, clearanceM: seed.clearanceM }))
+
+
+// ---- Auth, users, payments (local demo) ----
+export type Role = 'user' | 'admin'
+export type PaymentMethod = 'UPI' | 'Card' | 'Wallet'
+export interface User { id: string; name: string; email: string; phone: string; vehicle: string;
+  passwordHash: string; role: Role; active: boolean; wallet: number; points: number;
+  favourites: string[]; createdAt: string }
+export interface Payment { id: string; invoiceId: string; userId: string; userName: string;
+  label: string; amount: number; method: PaymentMethod; detail: string;
+  status: 'success' | 'refunded'; date: string; bookingCode?: string }
+
+export const hashPassword = (pw: string) => { let h = 5381; for (const c of 'parkeasy:' + pw) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return 'h' + h.toString(36) }
+export const seedUsers: User[] = [
+  { id:'u-demo', name:'Uday Belavadi', email:'user@parkeasy.in', phone:'9876543210', vehicle:'KA 05 MN 1234',
+    passwordHash: hashPassword('user123'), role:'user', active:true, wallet:500, points:100, favourites:['s1'], createdAt:'2026-12-20' },
+  { id:'u-admin', name:'ParkEasy Admin', email:'admin@parkeasy.in', phone:'9000000000', vehicle:'KA 01 AB 0001',
+    passwordHash: hashPassword('admin123'), role:'admin', active:true, wallet:1000, points:500, favourites:[], createdAt:'2026-12-20' },
+]
+export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
+export const validPhone = (p: string) => /^[6-9]\d{9}$/.test(p.replace(/\D/g, '').slice(-10))
+export function authenticate(users: User[], email: string, password: string): User | null {
+  const u = users.find(x => x.email.toLowerCase() === email.trim().toLowerCase())
+  return u && u.active && u.passwordHash === hashPassword(password) ? u : null
+}
+export const validUpi = (v: string) => /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(v.trim())
+export function validCard(num: string, expiry: string, cvv: string): boolean {
+  const d = num.replace(/\D/g, ''); if (d.length < 15 || d.length > 16) return false
+  let sum = 0; for (let i = 0; i < d.length; i++) { let n = +d[d.length-1-i]; if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9 } sum += n }
+  const m = expiry.match(/^(\d{2})\/(\d{2})$/); if (!m || +m[1] < 1 || +m[1] > 12) return false
+  const exp = new Date(2000 + +m[2], +m[1]); if (exp < new Date()) return false
+  return sum % 10 === 0 && /^\d{3}$/.test(cvv)
+}
+export const maskCard = (num: string) => '•••• ' + num.replace(/\D/g,'').slice(-4)
+export const makeOtp = (seed: string) => String(100000 + ([...seed].reduce((a,c)=>a*31+c.charCodeAt(0),7) % 900000))
+export const invoiceIdFor = (seed: string) => 'INV-' + bookingCode(seed).slice(3)
+export function invoiceText(p: Payment, b?: Booking): string {
+  return ['ParkEasy — Tax Invoice (demo)', `Invoice: ${p.invoiceId}`, `Date: ${p.date}`,
+    `Customer: ${p.userName}`, `Item: ${p.label}`, b ? `Booking: ${b.code} · ${b.spotName} · slot ${b.slot} · ${b.date} ${b.startHour}:00, ${b.hours}h` : '',
+    `Payment: ${p.method} (${p.detail}) · ${p.status}`, `Amount paid: ${inr(p.amount)}`,
+    'Demo payment — no real money moved.'].filter(Boolean).join('\n')
+}
+export const userStats = (bookings: Booking[], payments: Payment[], userId: string) => {
+  const mine = bookings.filter(b => b.userId === userId)
+  return { total: mine.length, upcoming: mine.filter(b=>b.status==='confirmed').length,
+    spent: payments.filter(p=>p.userId===userId && p.status==='success').reduce((a,p)=>a+p.amount,0),
+    refunds: payments.filter(p=>p.userId===userId && p.status==='refunded').length }
+}

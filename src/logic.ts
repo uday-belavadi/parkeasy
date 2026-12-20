@@ -732,3 +732,71 @@ export function applyReferral(users: User[], code: string, newUserId: string):
   return { users: updated, ok: true, referrer,
     reason: `🎉 Referral applied! You and ${referrer.name} both earned ${REFERRAL_POINTS} points.` }
 }
+
+// ---- Support page: help topics, FAQ, local tickets ----
+export type SupportTopicId = 'booking' | 'payment' | 'refund' | 'lost-vehicle' | 'ev' | 'account' | 'other'
+export type TicketStatus = 'open' | 'in-progress' | 'resolved' | 'closed'
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent'
+export interface SupportTicket {
+  id: string; code: string; userId: string; userName: string; userEmail: string;
+  topic: SupportTopicId; priority: TicketPriority; subject: string; message: string;
+  bookingCode?: string; status: TicketStatus; createdAt: string; updatedAt: string;
+  reply?: string;
+}
+export const HELP_TOPICS: { id: SupportTopicId; icon: string; title: string; blurb: string; chat: string }[] = [
+  { id: 'booking', icon: '🎟️', title: 'Booking help', blurb: 'Reserve, change, extend or cancel a parking booking.', chat: 'How do I extend my booking time?' },
+  { id: 'payment', icon: '💳', title: 'Payments', blurb: 'UPI, card, wallet, OTP and invoice questions.', chat: 'Payment and invoice help' },
+  { id: 'refund', icon: '↩️', title: 'Refunds', blurb: 'Cancellation policy and wallet refund status.', chat: 'Refund / cancel help' },
+  { id: 'lost-vehicle', icon: '🚗', title: 'Lost vehicle', blurb: 'Find your exact slot, location and entry pass.', chat: 'Lost my vehicle' },
+  { id: 'ev', icon: '⚡', title: 'EV charging', blurb: 'Charger slots, kWh pricing and charging time.', chat: 'EV charging price?' },
+  { id: 'account', icon: '👤', title: 'Account & wallet', blurb: 'Login, profile, saved plates, points and top-ups.', chat: 'Monthly pass and wallet help' },
+]
+export const SUPPORT_FAQS: { topic: SupportTopicId; q: string; a: string }[] = [
+  { topic: 'booking', q: 'How do I book a parking slot?', a: 'Login, choose a Hubli or Dharwad location, select vehicle type, date, start time and your exact slot by priority, then pay by UPI, card or wallet. Your QR-style entry pass appears after payment.' },
+  { topic: 'booking', q: 'Can I extend my parking time?', a: 'Yes. Open My Bookings, your dashboard, or the entry pass and choose Extend time (+1, +2 or +4 hours). Each added hour is priced at that hour’s vehicle and peak-timing rate, subject to slot availability.' },
+  { topic: 'booking', q: 'Can I pre-book or book daily?', a: 'Yes. In the booking screen choose Tomorrow, Daily, or Weekdays (Mon–Fri), set the number of days, and pay once. Every date gets its own booking and entry pass.' },
+  { topic: 'payment', q: 'Which payment methods are accepted?', a: 'This demo supports UPI, card and ParkEasy wallet with an OTP confirmation shown on screen. No real money moves. Every successful payment creates an invoice under Payments.' },
+  { topic: 'payment', q: 'Where is my invoice?', a: 'Open Payments & invoices from the header or dashboard. You can view, print/save as PDF, download, or refund an eligible payment to your wallet.' },
+  { topic: 'refund', q: 'What is the cancellation refund policy?', a: 'Cancel 2 or more hours before start for a full refund. Within 2 hours, 50% is refunded. Refunds are credited instantly to your ParkEasy wallet in this demo.' },
+  { topic: 'refund', q: 'How long does a refund take?', a: 'Wallet refunds are instant here. If a refund does not appear in Wallet or Payments, create a support ticket with your booking or invoice code.' },
+  { topic: 'lost-vehicle', q: 'I cannot find my vehicle. What should I do?', a: 'Open Support chat and tap Lost my vehicle, or check My Bookings → Entry pass. ParkEasy shows your location, exact slot, vehicle number, booking code and Google Maps directions.' },
+  { topic: 'ev', q: 'How is EV charging priced?', a: 'Add 10, 20, 30 or 50 kWh during booking. Charging is ₹16/kWh at locations listing EV charging as an amenity and ₹22/kWh elsewhere, with an estimated charge time shown before payment.' },
+  { topic: 'ev', q: 'How do I get an EV charger slot?', a: 'Choose EV Car as the vehicle type and select the EV charger priority in the slot picker. Free charger slots are highlighted; if none match, ParkEasy tells you instead of assigning a different slot silently.' },
+  { topic: 'account', q: 'Do I need an account to use ParkEasy?', a: 'Yes. Locations, booking, wallet and dashboards are available only after login or sign-up. Demo accounts are shown on the login screen.' },
+  { topic: 'account', q: 'How do loyalty points work?', a: 'Earn 1 point per ₹10 booked and 20 points per review. Redeem 100 points for ₹10 off. Referral codes give both users 200 points.' },
+]
+export const ticketCodeFor = (id: string) => 'SUP-' + bookingCode(id).slice(3, 9)
+export function validateTicket(input: { subject: string; message: string }): string {
+  if (input.subject.trim().length < 4) return 'Enter a subject of at least 4 characters'
+  if (input.message.trim().length < 10) return 'Describe the issue in at least 10 characters'
+  if (input.subject.trim().length > 120) return 'Subject must be 120 characters or less'
+  if (input.message.trim().length > 2000) return 'Message must be 2000 characters or less'
+  return ''
+}
+export function createSupportTicket(input: {
+  id: string; user: { id: string; name: string; email: string }; topic: SupportTopicId;
+  priority: TicketPriority; subject: string; message: string; bookingCode?: string; date: string;
+}): SupportTicket {
+  return { id: input.id, code: ticketCodeFor(input.id), userId: input.user.id,
+    userName: input.user.name, userEmail: input.user.email, topic: input.topic,
+    priority: input.priority, subject: input.subject.trim(), message: input.message.trim(),
+    bookingCode: input.bookingCode?.trim().toUpperCase() || undefined,
+    status: 'open', createdAt: input.date, updatedAt: input.date }
+}
+export const TICKET_STATUSES: { id: TicketStatus; label: string }[] = [
+  { id: 'open', label: 'Open' }, { id: 'in-progress', label: 'In progress' },
+  { id: 'resolved', label: 'Resolved' }, { id: 'closed', label: 'Closed' },
+]
+export function updateTicketStatus(tickets: SupportTicket[], id: string, status: TicketStatus, date: string): SupportTicket[] {
+  return tickets.map(t => t.id === id ? { ...t, status, updatedAt: date,
+    reply: status === 'resolved' ? 'Marked resolved by ParkEasy support. Reopen by creating a new ticket if the issue continues.'
+      : status === 'in-progress' ? 'Our support team is looking into this ticket.' : t.reply } : t)
+}
+export const visibleTickets = (tickets: SupportTicket[], user: { id: string; role: Role }) =>
+  (user.role === 'admin' ? tickets : tickets.filter(t => t.userId === user.id))
+    .slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+export const searchFaqs = (query: string, topic: SupportTopicId | 'all' = 'all') => {
+  const q = query.trim().toLowerCase()
+  return SUPPORT_FAQS.filter(f => (topic === 'all' || f.topic === topic) &&
+    (!q || (f.q + ' ' + f.a).toLowerCase().includes(q)))
+}

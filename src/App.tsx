@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd, SlotPriority, SLOT_PRIORITIES, slotLayout, recommendSlot, slotMatchesPriority, slotPriorityLabel, applySlotEdit, nextSlotIndex, slotIdFor, SiteSettings, defaultSettings, ParkingSlot, MonthlyPass, ZONES, directionsUrl, availabilityAt, monthlyPassQuote, passValidUntil, normalizePlate, validPlate, addSavedPlate, ownerStats, spotGradient, Lang, LANGS, t as tr, Recurrence, RECURRENCES, recurringDates, tomorrow, EV_KWH_OPTIONS, evChargingQuote, ADD_ON_PRICES, addOnQuote, addOnLabel, priceComparison, cheapestNearby, supportReply, SUPPORT_TOPICS, ChatMessage, REFERRAL_POINTS, referralCodeFor, applyReferral } from './logic'
+import { Spot, Booking, Review, Txn, Notice, VehicleType, VEHICLES, seedSpots, seedReviews, seedNotices, searchSpots, suggestions, available, occupancy, dynamicPrice, priceQuote, refundFor, analytics, ratingBreakdown, loyaltyTier, bookingCode, qrPattern, assignSlot, upgradeSpots, uid, inr, User, Payment, PaymentMethod, Role, seedUsers, authenticate, hashPassword, validEmail, validPhone, validUpi, validCard, maskCard, makeOtp, invoiceIdFor, invoiceText, userStats, VEHICLE_TYPES, VehicleSlotConfig, PeakConfig, defaultPeak, vehicleSlots, vehicleAvailable, vehicleBasePrice, createSpot, updateVehicleSlots, ensureSpotConfig, isPeakHour, peakLabel, EXTEND_OPTIONS, extensionQuote, applyExtension, bookingEnd, SlotPriority, SLOT_PRIORITIES, slotLayout, recommendSlot, slotMatchesPriority, slotPriorityLabel, applySlotEdit, nextSlotIndex, slotIdFor, SiteSettings, defaultSettings, ParkingSlot, MonthlyPass, ZONES, directionsUrl, availabilityAt, monthlyPassQuote, passValidUntil, normalizePlate, validPlate, addSavedPlate, ownerStats, spotGradient, Lang, LANGS, t as tr, Recurrence, RECURRENCES, recurringDates, tomorrow, EV_KWH_OPTIONS, evChargingQuote, ADD_ON_PRICES, addOnQuote, addOnLabel, priceComparison, cheapestNearby, supportReply, SUPPORT_TOPICS, ChatMessage, SupportTicket, SupportTopicId, TicketPriority, TicketStatus, HELP_TOPICS, TICKET_STATUSES, validateTicket, createSupportTicket, updateTicketStatus, visibleTickets, searchFaqs, REFERRAL_POINTS, referralCodeFor, applyReferral } from './logic'
 
 function load<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem('parkeasy:' + key); return v ? JSON.parse(v) : fallback } catch { return fallback }
 }
 const today = () => new Date().toISOString().slice(0, 10)
 const AMENITIES = ['EV charging', 'Valet', 'CCTV', '24x7', 'Security', 'Car wash', 'Shuttle']
-type View = 'home' | 'dashboard' | 'bookings' | 'wallet' | 'payments' | 'admin' | 'alerts' | 'owner'
+type View = 'home' | 'dashboard' | 'bookings' | 'wallet' | 'payments' | 'admin' | 'alerts' | 'owner' | 'support'
 
 export default function App() {
   const [view, setView] = useState<View>('home')
@@ -40,6 +40,10 @@ export default function App() {
   const [showSupport, setShowSupport] = useState(false); const [supportInput, setSupportInput] = useState('')
   const [chat, setChat] = useState<ChatMessage[]>(() => load('chat', []))
   const [referralInput, setReferralInput] = useState('')
+  const [tickets, setTickets] = useState<SupportTicket[]>(() => load('supportTickets', []))
+  const [ticketForm, setTicketForm] = useState({ topic:'booking' as SupportTopicId, priority:'normal' as TicketPriority, subject:'', message:'', bookingCode:'' })
+  const [faqQuery, setFaqQuery] = useState(''); const [faqTopic, setFaqTopic] = useState<SupportTopicId|'all'>('all')
+  const [openFaq, setOpenFaq] = useState(0)
   const [ownerForm, setOwnerForm] = useState({ name:'', area:'', address:'', zone:'Hubli', vehicle:'Car' as VehicleType, slots:20, price:20, monthlyPass:1000 })
   // booking
   const [selected, setSelected] = useState<Spot | null>(null)
@@ -104,6 +108,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('parkeasy:passes', JSON.stringify(passes)) }, [passes])
   useEffect(() => { localStorage.setItem('parkeasy:chat', JSON.stringify(chat)) }, [chat])
   useEffect(() => { localStorage.setItem('parkeasy:cheapAlert', JSON.stringify(cheapAlert)) }, [cheapAlert])
+  useEffect(() => { localStorage.setItem('parkeasy:supportTickets', JSON.stringify(tickets)) }, [tickets])
   useEffect(() => { if (currentUser) { setWallet(currentUser.wallet); setPoints(currentUser.points); setFavourites(currentUser.favourites); setVehicle(currentUser.vehicle); setProfile({name:currentUser.name, phone:currentUser.phone, vehicle:currentUser.vehicle}) } }, [sessionId]) // eslint-disable-line
   useEffect(() => { if (sessionId) setUsers(us => us.map(u => u.id===sessionId ? {...u, wallet, points, favourites} : u)) }, [wallet, points, favourites]) // eslint-disable-line
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t) }, [toast])
@@ -192,6 +197,22 @@ export default function App() {
     setChat(c => [...c, { id: uid(), from:'user', text: q, date: today() },
       { id: uid(), from:'bot', text: reply, date: today() }])
     setSupportInput(''); setShowSupport(true)
+  }
+  function submitTicket() {
+    if (!currentUser) { requireLogin(); return }
+    const error = validateTicket(ticketForm)
+    if (error) { setToast('❌ ' + error); return }
+    const ticket = createSupportTicket({ id: uid(), user: currentUser, topic: ticketForm.topic,
+      priority: ticketForm.priority, subject: ticketForm.subject, message: ticketForm.message,
+      bookingCode: ticketForm.bookingCode, date: today() })
+    setTickets(ts => [ticket, ...ts])
+    setTicketForm({ topic:'booking', priority:'normal', subject:'', message:'', bookingCode:'' })
+    notify('🎫', 'Support ticket created', `${ticket.code}: ${ticket.subject}`)
+    setToast(`✅ Ticket ${ticket.code} created — status Open`)
+  }
+  function setTicketStatus(ticket: SupportTicket, status: TicketStatus) {
+    setTickets(ts => updateTicketStatus(ts, ticket.id, status, today()))
+    setToast(`🎫 ${ticket.code} marked ${status.replace('-', ' ')}`)
   }
   function applyMyReferral() {
     if (!currentUser) { requireLogin(); return }
@@ -518,7 +539,7 @@ export default function App() {
       </section>
       <section className="authcard">{authCard}</section>
     </main>
-    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p>24×7 in-app support<br/>Demo data stored locally</p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
+    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p>Login for Help Centre, tickets & chat<br/>24×7 in-app support</p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
   </div>
 
   return <div className={theme === 'light' ? 'app light' : 'app'}>
@@ -531,6 +552,7 @@ export default function App() {
         <button className={view === 'wallet' ? 'active' : ''} onClick={() => requireLogin() && setView('wallet')}>{inr(wallet)} · {tier.icon} {points} pts</button>
         {currentUser && <button className={view === 'payments' ? 'active' : ''} onClick={() => setView('payments')}>{tr(lang,'payments')}</button>}
         {isOwner && <button className={view === 'owner' ? 'active' : ''} onClick={() => setView('owner')}>{tr(lang,'owner')}</button>}
+        <button className={view === 'support' ? 'active' : ''} onClick={() => setView('support')}>Support</button>
         <button className={view === 'alerts' ? 'active' : ''} onClick={() => setView('alerts')}>{tr(lang,'alerts')}{unread ? ` (${unread})` : ''}</button>
         <select value={lang} onChange={e => setLang(e.target.value as Lang)} aria-label="Language">
           {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
@@ -850,6 +872,117 @@ export default function App() {
       {txns.filter(x=>isAdmin || !x.userId || x.userId===currentUser.id).map(x =>
         <div key={x.id} className="txn"><span>{x.label}<small>{x.date}{x.method?` · ${x.method}`:''}{x.status?` · ${x.status}`:''}</small></span>
           <strong className={x.amount>=0?'pos':'neg'}>{x.amount>=0?'+':'−'}{inr(Math.abs(x.amount))}</strong></div>)}
+    </main>}
+
+
+    {view === 'support' && currentUser && <main className="page wide supportpage">
+      <section className="supporthero">
+        <div>
+          <div className="eyebrow">ParkEasy Help Centre</div>
+          <h2>How can we help?</h2>
+          <p>Answers for booking, payments, refunds, lost vehicles and EV charging — or create a ticket and track it here. Support is available 24×7 in-app.</p>
+          <div className="supportactions">
+            <button className="primary" onClick={() => setShowSupport(true)}>Open support chat</button>
+            <a className="supportmail" href={`mailto:${settings.supportEmail}`}>{settings.supportEmail}</a>
+          </div>
+        </div>
+        <div className="supportcontact" aria-label="Contact information">
+          <strong>Contact ParkEasy</strong>
+          <p>Email<br/><a href={`mailto:${settings.supportEmail}`}>{settings.supportEmail}</a></p>
+          <p>Hours<br/><b>24×7 in-app support</b></p>
+          <p>Service area<br/><b>Hubballi–Dharwad, Karnataka</b></p>
+          <small>Demo support: tickets and chat are stored locally in your browser.</small>
+        </div>
+      </section>
+
+      <section aria-labelledby="help-topics-title">
+        <div className="sectionhead"><div><h3 id="help-topics-title">Help topics</h3>
+          <p className="muted">Choose a topic to filter FAQs and pre-fill a ticket.</p></div></div>
+        <div className="helptopics">
+          {HELP_TOPICS.map(topic => <article key={topic.id} className={faqTopic === topic.id ? 'helpcard active' : 'helpcard'}>
+            <span aria-hidden="true">{topic.icon}</span><h4>{topic.title}</h4><p>{topic.blurb}</p>
+            <div className="topup">
+              <button onClick={() => { setFaqTopic(topic.id); setTicketForm(f => ({ ...f, topic: topic.id })); setOpenFaq(0) }}>View FAQs</button>
+              <button onClick={() => askSupport(topic.chat)}>Ask chat</button>
+            </div>
+          </article>)}
+        </div>
+      </section>
+
+      <div className="supportgrid">
+        <section className="panel faqpanel" aria-labelledby="faq-title">
+          <div className="sectionhead"><div><h3 id="faq-title">Frequently asked questions</h3>
+            <p className="muted">{searchFaqs(faqQuery, faqTopic).length} answers</p></div>
+            {faqTopic !== 'all' && <button onClick={() => { setFaqTopic('all'); setOpenFaq(0) }}>Show all</button>}</div>
+          <label className="faqsearch">Search help
+            <input value={faqQuery} onChange={e => { setFaqQuery(e.target.value); setOpenFaq(0) }}
+              placeholder="Search refund, EV, invoice, lost vehicle…" aria-label="Search frequently asked questions" /></label>
+          <div className="faqlist">
+            {searchFaqs(faqQuery, faqTopic).map((faq, i) => <div key={faq.q} className="faqitem">
+              <button className="faqquestion" aria-expanded={openFaq === i}
+                onClick={() => setOpenFaq(openFaq === i ? -1 : i)}>
+                <span>{faq.q}</span><b aria-hidden="true">{openFaq === i ? '−' : '+'}</b></button>
+              {openFaq === i && <p>{faq.a}</p>}
+            </div>)}
+            {searchFaqs(faqQuery, faqTopic).length === 0 &&
+              <p className="empty">No FAQ matches that search. Create a ticket or open support chat.</p>}
+          </div>
+        </section>
+
+        <section className="panel ticketpanel" aria-labelledby="ticket-title">
+          <h3 id="ticket-title">Create a support ticket</h3>
+          <p className="muted">Signed in as {currentUser.name} · {currentUser.email}</p>
+          <form className="ticketform" onSubmit={e => { e.preventDefault(); submitTicket() }}>
+            <label>Topic<select value={ticketForm.topic}
+              onChange={e => setTicketForm({ ...ticketForm, topic: e.target.value as SupportTopicId })}>
+              {HELP_TOPICS.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+              <option value="other">Other</option></select></label>
+            <label>Priority<select value={ticketForm.priority}
+              onChange={e => setTicketForm({ ...ticketForm, priority: e.target.value as TicketPriority })}>
+              <option value="low">Low</option><option value="normal">Normal</option>
+              <option value="high">High</option><option value="urgent">Urgent — vehicle/entry issue</option>
+            </select></label>
+            <label>Subject<input value={ticketForm.subject} maxLength={120}
+              onChange={e => setTicketForm({ ...ticketForm, subject: e.target.value })}
+              placeholder="e.g. Refund not received" /></label>
+            <label>Booking / invoice code (optional)<input value={ticketForm.bookingCode}
+              onChange={e => setTicketForm({ ...ticketForm, bookingCode: e.target.value })}
+              placeholder="e.g. PE-XXXXXX" /></label>
+            <label>Message<textarea value={ticketForm.message} maxLength={2000} rows={6}
+              onChange={e => setTicketForm({ ...ticketForm, message: e.target.value })}
+              placeholder="Describe what happened, location, vehicle number and what you need…" /></label>
+            <button type="submit" className="primary big">Submit ticket</button>
+            <small className="muted">You will get a ticket code instantly. Ticket status appears below.</small>
+          </form>
+        </section>
+      </div>
+
+      <section className="panel" aria-labelledby="my-tickets-title">
+        <div className="sectionhead"><div><h3 id="my-tickets-title">{isAdmin ? 'All support tickets' : 'My support tickets'}</h3>
+          <p className="muted">{visibleTickets(tickets, currentUser).length} ticket(s) · newest first</p></div>
+          <button onClick={() => setShowSupport(true)}>Support chat</button></div>
+        {visibleTickets(tickets, currentUser).length === 0 &&
+          <p className="empty">No tickets yet. Check the FAQs above or create your first ticket.</p>}
+        <div className="ticketlist">
+          {visibleTickets(tickets, currentUser).map(ticket => <article key={ticket.id} className="ticketcard">
+            <div className="grow">
+              <strong>{ticket.subject}</strong> <span className="badge blue">{ticket.code}</span>
+              <span className={ticket.status === 'resolved' || ticket.status === 'closed' ? 'badge green' : ticket.priority === 'urgent' ? 'badge red' : 'badge gold'}>
+                {TICKET_STATUSES.find(x => x.id === ticket.status)?.label}</span>
+              <p className="muted">{HELP_TOPICS.find(t => t.id === ticket.topic)?.title || 'Other'} · {ticket.priority} priority
+                {ticket.bookingCode ? ` · ${ticket.bookingCode}` : ''} · created {ticket.createdAt} · updated {ticket.updatedAt}
+                {isAdmin ? ` · ${ticket.userName} (${ticket.userEmail})` : ''}</p>
+              <p>{ticket.message}</p>
+              {ticket.reply && <p className="ticketreply"><b>ParkEasy:</b> {ticket.reply}</p>}
+            </div>
+            {isAdmin
+              ? <label className="ticketstatus">Status<select value={ticket.status}
+                  onChange={e => setTicketStatus(ticket, e.target.value as TicketStatus)}>
+                  {TICKET_STATUSES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+              : ticket.status !== 'closed' && <button onClick={() => setTicketStatus(ticket, 'closed')}>Close ticket</button>}
+          </article>)}
+        </div>
+      </section>
     </main>}
 
     {view === 'alerts' && <main className="page"><h2>🔔 Notifications</h2>
@@ -1394,6 +1527,6 @@ export default function App() {
         </div>
         <p className="muted">Still stuck? {settings.supportEmail}</p>
       </div></div>}
-    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p>24×7 in-app support<br/>Demo data stored locally</p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
+    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p><button className="footerlink" onClick={() => setView('support')}>Help Centre & tickets</button><br/><button className="footerlink" onClick={() => setShowSupport(true)}>Support chat</button><br/><a href={`mailto:${settings.supportEmail}`}>{settings.supportEmail}</a></p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
   </div>
 }

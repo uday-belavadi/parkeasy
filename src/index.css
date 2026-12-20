@@ -194,3 +194,17 @@ a{color:#60a5fa}
 .app.light .dashlink:hover,.app.light .admintab:hover{background:#eff6ff}
 .app.light footer{color:#64748b;border-top-color:#e2e8f0}
 .app.light a{color:#1d4ed8}
+
+/* --- recurring / add-ons / cheapest / support / referral --- */
+.cheapbar{margin:18px 5vw 0;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
+  background:linear-gradient(90deg,#052e1b,#172554);border:1px solid #22c55e;color:#dcfce7;border-radius:14px;padding:14px 18px}
+.badge.gold{background:#3a2a05;color:#fbbf24}
+.supportfab{position:fixed;right:20px;bottom:20px;z-index:25;background:#2563eb;border-color:#2563eb;color:#fff;
+  font-weight:800;border-radius:999px;padding:14px 20px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.supportmodal{max-width:560px}
+.chatlog{display:grid;gap:10px;max-height:360px;overflow:auto;padding:6px 2px;margin:10px 0}
+.chatmsg{white-space:pre-wrap;line-height:1.55;border-radius:16px;padding:12px 14px;max-width:88%}
+.chatmsg.bot{background:#16223a;border:1px solid #2b3a55;justify-self:start;border-bottom-left-radius:4px}
+.chatmsg.user{background:#2563eb;color:#fff;justify-self:end;border-bottom-right-radius:4px}
+.app.light .cheapbar{background:linear-gradient(90deg,#dcfce7,#dbeafe);color:#14532d}
+.app.light .chatmsg.bot{background:#f1f5f9;border-color:#e2e8f0}

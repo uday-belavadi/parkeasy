@@ -34,7 +34,12 @@ export interface Booking {
   slot: string; slotId?: string; slotPriority?: SlotPriority; slotAttributes?: string[]; slotPremiumPerHour?: number;
   status: 'confirmed' | 'cancelled' | 'completed'; createdAt: string; pointsEarned: number;
   extensions?: { hours: number; amount: number; date: string; invoiceId?: string }[];
+  recurrence?: Recurrence; seriesId?: string; addOns?: BookingAddOns;
 }
+export type Recurrence = 'once' | 'daily' | 'weekdays'
+export interface BookingAddOns { valet: boolean; carWash: boolean; evKwh: number;
+  evPricePerKwh: number; valetAmount: number; carWashAmount: number; evAmount: number; total: number }
+export interface ChatMessage { id: string; from: 'user' | 'bot'; text: string; date: string }
 export interface Review { id: string; spotId: string; author: string; rating: number; text: string; date: string; helpful: number }
 export interface Txn { id: string; label: string; amount: number; date: string; userId?: string; method?: PaymentMethod; status?: 'success'|'refunded'|'pending'; invoiceId?: string }
 export interface Notice { id: string; icon: string; title: string; body: string; date: string; read: boolean }
@@ -450,7 +455,7 @@ export type Role = 'user' | 'admin' | 'owner'
 export type PaymentMethod = 'UPI' | 'Card' | 'Wallet'
 export interface User { id: string; name: string; email: string; phone: string; vehicle: string; vehicles?: string[];
   passwordHash: string; role: Role; active: boolean; wallet: number; points: number;
-  favourites: string[]; createdAt: string }
+  favourites: string[]; createdAt: string; referredBy?: string }
 export interface Payment { id: string; invoiceId: string; userId: string; userName: string;
   label: string; amount: number; method: PaymentMethod; detail: string;
   status: 'success' | 'refunded'; date: string; bookingCode?: string }
@@ -484,6 +489,8 @@ export const invoiceIdFor = (seed: string) => 'INV-' + bookingCode(seed).slice(3
 export function invoiceText(p: Payment, b?: Booking): string {
   return ['ParkEasy — Tax Invoice (demo)', `Invoice: ${p.invoiceId}`, `Date: ${p.date}`,
     `Customer: ${p.userName}`, `Item: ${p.label}`, b ? `Booking: ${b.code} · ${b.spotName} · slot ${b.slot}${b.slotAttributes?.length ? ` (${b.slotAttributes.join(', ')})` : ''}${b.slotPriority ? ` · priority: ${slotPriorityLabel(b.slotPriority)}` : ''} · ${b.date} ${b.startHour}:00, ${b.hours}h` : '',
+    b?.addOns?.total ? `Add-ons: ${addOnLabel(b.addOns)} · ${inr(b.addOns.total)}` : '',
+    b?.recurrence && b.recurrence !== 'once' ? `Recurring: ${b.recurrence} series ${b.seriesId || ''}` : '',
     `Payment: ${p.method} (${p.detail}) · ${p.status}`, `Amount paid: ${inr(p.amount)}`,
     'Demo payment — no real money moved.'].filter(Boolean).join('\n')
 }
@@ -594,3 +601,134 @@ const STRINGS: Record<string, Record<Lang, string>> = {
   locations: { en: 'locations', kn: 'ಸ್ಥಳಗಳು', hi: 'स्थान' },
 }
 export const t = (lang: Lang, key: string) => STRINGS[key]?.[lang] || STRINGS[key]?.en || key
+
+// ---- Pre-book / recurring, EV charging, add-ons, cheapest-nearby, support ----
+export const addDays = (date: string, days: number) => {
+  const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+export const tomorrow = (from = new Date()) => addDays(from.toISOString().slice(0, 10), 1)
+/** Dates for a booking series: once = just the start date; daily = N consecutive
+ * days; weekdays = next N Mon–Fri days (skips Sat/Sun, start rolls to Monday). */
+export function recurringDates(startDate: string, recurrence: Recurrence, occurrences = 7): string[] {
+  const n = recurrence === 'once' ? 1 : Math.max(1, Math.min(30, Math.round(occurrences)))
+  const out: string[] = []; let d = startDate
+  while (out.length < n) {
+    const day = new Date(d + 'T00:00:00').getDay()
+    if (recurrence !== 'weekdays' || (day >= 1 && day <= 5)) out.push(d)
+    d = addDays(d, 1)
+  }
+  return out
+}
+export const RECURRENCES: { id: Recurrence; label: string; icon: string; hint: string }[] = [
+  { id: 'once', label: 'One time', icon: '1️⃣', hint: 'Single booking on the chosen date' },
+  { id: 'daily', label: 'Daily', icon: '📆', hint: 'Same time every day' },
+  { id: 'weekdays', label: 'Weekdays', icon: '💼', hint: 'Mon–Fri only, weekends skipped' },
+]
+
+/** EV charging price: cheaper where the location lists EV charging as an amenity. */
+export const evPricePerKwh = (s: Spot) => s.amenities.includes('EV charging') ? 16 : 22
+export const EV_KWH_OPTIONS = [0, 10, 20, 30, 50] as const
+export function evChargingQuote(s: Spot, kwh: number) {
+  const units = Math.max(0, Math.min(100, kwh))
+  const pricePerKwh = evPricePerKwh(s)
+  return { kwh: units, pricePerKwh, amount: Math.round(units * pricePerKwh),
+    available: vehicleSlots(s, 'EV Car').total > 0 || s.amenities.includes('EV charging'),
+    chargeMinutes: Math.round(units / 7 * 60) } // ~7 kW AC charger
+}
+export const ADD_ON_PRICES = { valet: 99, carWash: 149 } as const
+export function addOnQuote(s: Spot, opts: { valet?: boolean; carWash?: boolean; evKwh?: number }): BookingAddOns {
+  const ev = evChargingQuote(s, opts.evKwh || 0)
+  const valetAmount = opts.valet ? ADD_ON_PRICES.valet : 0
+  const carWashAmount = opts.carWash ? ADD_ON_PRICES.carWash : 0
+  return { valet: !!opts.valet, carWash: !!opts.carWash, evKwh: ev.kwh,
+    evPricePerKwh: ev.pricePerKwh, valetAmount, carWashAmount, evAmount: ev.amount,
+    total: valetAmount + carWashAmount + ev.amount }
+}
+export const addOnLabel = (a?: BookingAddOns) => !a || a.total <= 0 ? ''
+  : [a.valet ? '🧑‍✈️ Valet' : '', a.carWash ? '🧼 Car wash' : '',
+     a.evKwh > 0 ? `⚡ ${a.evKwh} kWh EV charging` : ''].filter(Boolean).join(' · ')
+
+/** Price comparison across locations for a vehicle type at an hour.
+ * Only locations that actually offer that vehicle pool and have a free slot. */
+export function priceComparison(spots: Spot[], vehicle: VehicleType, hour: number) {
+  return spots.filter(s => vehicleSlots(s, vehicle).total > 0 && vehicleAvailable(s, vehicle) > 0)
+    .map(s => ({ spot: s, perHour: dynamicPrice(s, hour, vehicle).perHour,
+      free: vehicleAvailable(s, vehicle), distanceKm: s.distanceKm }))
+    .sort((a, b) => a.perHour - b.perHour || a.distanceKm - b.distanceKm)
+}
+export function cheapestNearby(spots: Spot[], vehicle: VehicleType, hour: number, selectedId?: string) {
+  const rows = priceComparison(spots, vehicle, hour)
+  const cheapest = rows[0] || null
+  const selected = rows.find(r => r.spot.id === selectedId) || null
+  const savingPerHour = cheapest && selected ? Math.max(0, selected.perHour - cheapest.perHour) : 0
+  return { rows, cheapest, selected, savingPerHour,
+    isCheapest: !!cheapest && !!selected && cheapest.spot.id === selected.spot.id,
+    alert: cheapest && selected && cheapest.spot.id !== selected.spot.id && savingPerHour >= 5
+      ? `💸 ${cheapest.spot.name} is ${inr(savingPerHour)}/hr cheaper than ${selected.spot.name} for ${vehicle} right now (${inr(cheapest.perHour)}/hr vs ${inr(selected.perHour)}/hr).`
+      : cheapest ? `🏆 Cheapest ${vehicle} parking nearby: ${cheapest.spot.name} at ${inr(cheapest.perHour)}/hr (${cheapest.free} free, ${cheapest.distanceKm} km).` : '' }
+}
+
+/** Lost-vehicle help: exact slot/location of the user's latest active booking. */
+export function lostVehicleHelp(bookings: Booking[], spots: Spot[], userId?: string): string {
+  const mine = bookings.filter(b => b.status === 'confirmed' && (!userId || b.userId === userId))
+    .sort((a, b) => (b.date + b.startHour).localeCompare(a.date + a.startHour))
+  const b = mine[0]
+  if (!b) return '🚗 No active booking found on this account. Check My Bookings, or tell me the location name and vehicle number and I will help you trace it. Support: support@parkeasy.in'
+  const spot = spots.find(s => s.id === b.spotId)
+  return [`🚗 Found it! Your vehicle ${b.vehicle} is at ${b.spotName}.`,
+    `🅿️ Slot: ${b.slot}${b.slotAttributes?.length ? ` (${b.slotAttributes.join(' · ')})` : ''}`,
+    `📅 Booked ${b.date} ${b.startHour}:00 for ${b.hours}h · booking ${b.code}`,
+    spot ? `📍 ${spot.address} · Directions: ${directionsUrl(spot)}` : '',
+    '👉 Open My Bookings → Entry pass and show the pass code at the entry desk if you still cannot find it. Valet/security can guide you to the slot.'].filter(Boolean).join('\n')
+}
+/** Local support bot: keyword replies, no external service. */
+export function supportReply(message: string, ctx: { bookings?: Booking[]; spots?: Spot[]; userId?: string } = {}): string {
+  const m = message.toLowerCase()
+  if (/(lost|where.*(car|vehicle|bike)|find my|forgot.*park)/.test(m))
+    return lostVehicleHelp(ctx.bookings || [], ctx.spots || [], ctx.userId)
+  if (/(refund|cancel)/.test(m))
+    return '↩️ Cancellation refunds: full refund 2+ hours before start, 50% within 2 hours, credited to your ParkEasy wallet instantly. Go to My Bookings → Cancel & refund. Payment refunds also land in the wallet.'
+  if (/(extend|more time|extra hour|late)/.test(m))
+    return '⏰ To extend: My Bookings (or Dashboard / Entry pass) → Extend time → choose +1/+2/+4 hours. Same slot is kept, each added hour is priced at that hour\'s rate including peak surge, then pay by Wallet/UPI/Card.'
+  if (/(ev|charg)/.test(m))
+    return '⚡ EV charging: choose EV Car in booking, pick a ⚡ EV charger slot, and add charging in kWh (10/20/30/50 kWh). Price is ₹16/kWh at locations with EV charging, ₹22/kWh elsewhere, added to your checkout and invoice.'
+  if (/(valet|wash)/.test(m))
+    return '🧑‍✈️ Add-ons at booking: Valet parking ₹99 and Car wash ₹149. Tick them in the booking screen before payment — they appear on your booking, entry pass and invoice.'
+  if (/(recurring|daily|weekday|pre.?book|tomorrow|every day)/.test(m))
+    return '📆 Pre-book & recurring: in the booking screen choose One time / Daily / Weekdays (Mon–Fri), set how many days, and pay once. Same slot and time each day; every date gets its own booking and entry pass in My Bookings.'
+  if (/(monthly|pass)/.test(m))
+    return '🎫 Monthly pass: open any location → Monthly pass tab. 30-day unlimited entry for your vehicle type, usually much cheaper than hourly. Active passes show on your dashboard.'
+  if (/(payment|upi|card|otp|paid|money)/.test(m))
+    return '💳 Payments are demo-only (UPI/Card/Wallet + OTP shown on screen, no real money). Invoices are under Payments — view, print, download or refund to wallet from there.'
+  if (/(cheapest|cheap|price|offer|discount)/.test(m)) {
+    const c = ctx.spots ? cheapestNearby(ctx.spots, 'Car', new Date().getHours()) : null
+    return c?.alert || '💸 Use Cheapest first sorting on the home page, or check the cheapest-nearby alert — prices change with peak timing and demand.'
+  }
+  if (/(hello|hi|hey)/.test(m))
+    return '👋 Hi! I can help with: lost vehicle, refunds, extending time, EV charging, valet/car wash, recurring bookings, monthly pass, payments and cheapest parking. Tap a topic below or type your question.'
+  return '🤖 I can help with lost vehicle, refunds, extending, EV charging, valet/car wash, recurring bookings, monthly pass, payments and cheapest parking. For anything else, email support@parkeasy.in.'
+}
+export const SUPPORT_TOPICS = ['🚗 Lost my vehicle', '↩️ Refund / cancel', '⏰ Extend time',
+  '⚡ EV charging', '🧑‍✈️ Valet & car wash', '📆 Recurring booking', '💸 Cheapest parking']
+
+// ---- Referral: share code, apply code, both earn points ----
+export const REFERRAL_POINTS = 200
+export const referralCodeFor = (u: { id: string; name: string }) =>
+  'PE-' + u.name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase().padEnd(4, 'X') + '-' +
+  bookingCode(u.id).slice(3, 7)
+export function applyReferral(users: User[], code: string, newUserId: string):
+  { users: User[]; ok: boolean; reason: string; referrer?: User } {
+  const clean = code.trim().toUpperCase()
+  if (!clean) return { users, ok: false, reason: 'Enter a referral code' }
+  const referrer = users.find(u => referralCodeFor(u) === clean)
+  const me = users.find(u => u.id === newUserId)
+  if (!referrer) return { users, ok: false, reason: '❌ Referral code not found' }
+  if (!me) return { users, ok: false, reason: '❌ Login first to apply a referral code' }
+  if (referrer.id === newUserId) return { users, ok: false, reason: '❌ You cannot use your own referral code' }
+  if (me.referredBy) return { users, ok: false, reason: '❌ Referral already applied on this account' }
+  const updated = users.map(u => u.id === referrer.id ? { ...u, points: u.points + REFERRAL_POINTS }
+    : u.id === newUserId ? { ...u, points: u.points + REFERRAL_POINTS, referredBy: referrer.id } : u)
+  return { users: updated, ok: true, referrer,
+    reason: `🎉 Referral applied! You and ${referrer.name} both earned ${REFERRAL_POINTS} points.` }
+}

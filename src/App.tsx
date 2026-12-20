@@ -450,7 +450,7 @@ export default function App() {
   const maxHour = Math.max(1, ...stats.byHour)
 
   const authCard = <>
-        <h2>{authMode==='login' ? '🔐 Login to ParkEasy' : '✨ Create account'}</h2>
+        <div className="eyebrow">Secure access</div><h2>{authMode==='login' ? 'Welcome back' : 'Create your account'}</h2><p className="authsub">{authMode==='login' ? 'Sign in to manage bookings, wallet and passes.' : 'Join ParkEasy and get a ₹500 wallet bonus.'}</p>
         <div className="topup">
           <button type="button" className={authMode==='login'?'chip active':'chip'} onClick={()=>setAuthMode('login')}>Login</button>
           <button type="button" className={authMode==='signup'?'chip active':'chip'} onClick={()=>setAuthMode('signup')}>Sign up</button>
@@ -463,13 +463,13 @@ export default function App() {
           <label>Password<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="••••••••" autoComplete={authMode==='login' ? 'current-password' : 'new-password'} /></label>
           {authMode==='signup' && <label>Referral code (optional, both earn {REFERRAL_POINTS} pts)<input value={authForm.referral} onChange={e=>setAuthForm({...authForm,referral:e.target.value})} placeholder="PE-UDAY-XXXX" /></label>}
           {authMode==='signup' && <label>Account type<select value={authForm.role} onChange={e=>setAuthForm({...authForm,role:e.target.value as Role})}>
-            <option value="user">👤 User</option><option value="owner">🏠 Parking owner</option><option value="admin">🛠️ Admin (demo)</option></select></label>}
+            <option value="user">User</option><option value="owner">Parking owner</option><option value="admin">Admin (demo)</option></select></label>}
         </div>
         <button type="submit" className="primary big">{authMode==='login'?'Login':'Create account & get ₹500 bonus'}</button>
         </form>
-        <div className="quote"><div><span>👤 Demo user</span><b>user@parkeasy.in / user123</b></div>
-          <div><span>🛠️ Demo admin</span><b>admin@parkeasy.in / admin123</b></div>
-          <div><span>🏠 Demo owner</span><b>owner@parkeasy.in / owner123</b></div></div>
+        <div className="quote"><div><span>Demo user</span><b>user@parkeasy.in / user123</b></div>
+          <div><span>Demo admin</span><b>admin@parkeasy.in / admin123</b></div>
+          <div><span>Demo owner</span><b>owner@parkeasy.in / owner123</b></div></div>
         <div className="topup">
           <button type="button" onClick={()=>{const u=authenticate(users,'user@parkeasy.in','user123'); if(u)loginAs(u)}}>One-tap user login</button>
           <button type="button" onClick={()=>{const u=authenticate(users,'admin@parkeasy.in','admin123'); if(u)loginAs(u)}}>One-tap admin login</button>
@@ -484,37 +484,58 @@ export default function App() {
       <nav>
         <select value={lang} onChange={e => setLang(e.target.value as Lang)} aria-label="Language">
           {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
-        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
+        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
       </nav>
     </header>
     {toast && <div className="toast">{toast}</div>}
     <main className="authgate">
       <section className="authhero">
+        <div className="eyebrow">Hubli–Dharwad smart parking</div>
         <h1>{tr(lang,'heroTitle')}</h1>
-        <p>Hubli–Dharwad parking with live availability, dynamic pricing, QR entry passes, wallet payments and loyalty rewards.</p>
-        <p className="muted">🔐 Login or sign up to access ParkEasy — locations, booking, wallet and dashboards are available only after login.</p>
-        <div className="amen"><span>🗺️ Live map</span><span>🎯 Choose your slot</span><span>💳 UPI / Card / Wallet</span><span>🎫 Monthly pass</span></div>
+        <p className="lead">Reserve the right slot before you arrive — live availability, transparent dynamic pricing, QR entry passes, wallet payments and loyalty rewards.</p>
+        <div className="trustrow" aria-label="Trust and security">
+          <span>Secure login</span><span>Transparent pricing</span><span>Instant refunds</span><span>CCTV locations</span>
+        </div>
+        <div className="landstats">
+          <div><strong>{spots.length}</strong><small>Locations</small></div>
+          <div><strong>{spots.reduce((a,s)=>a+available(s),0)}</strong><small>Slots free now</small></div>
+          <div><strong>4.5★</strong><small>Avg. rating</small></div>
+          <div><strong>24×7</strong><small>Support</small></div>
+        </div>
+        <div className="howitworks">
+          <h3>How it works</h3>
+          <ol>
+            <li><b>Find</b><span>Search Hubli or Dharwad and compare live prices.</span></li>
+            <li><b>Reserve</b><span>Choose your exact slot by priority and pay by UPI, card or wallet.</span></li>
+            <li><b>Park</b><span>Show your QR entry pass, extend anytime, earn loyalty points.</span></li>
+          </ol>
+        </div>
+        <div className="testimonials">
+          <figure><blockquote>“Booked near SDMCET in under a minute. The exact slot selection is genuinely useful.”</blockquote><figcaption>Priya S. · Dharwad · Demo testimonial</figcaption></figure>
+          <figure><blockquote>“Peak pricing is shown before booking, and extending from my phone saved a trip back.”</blockquote><figcaption>Rahul M. · Hubballi · Demo testimonial</figcaption></figure>
+        </div>
+        <p className="muted accessnote">Login or sign up to access locations, booking, wallet and dashboards.</p>
       </section>
       <section className="authcard">{authCard}</section>
     </main>
-    <footer>ParkEasy by Uday Belavadi · Hubli–Dharwad · Demo data stored locally</footer>
+    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p>24×7 in-app support<br/>Demo data stored locally</p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
   </div>
 
   return <div className={theme === 'light' ? 'app light' : 'app'}>
     <header>
       <div className="brand"><span className="logo">P</span><div><strong>ParkEasy</strong><small>{tr(lang,'tagline')}</small></div></div>
       <nav>
-        <button className={view === 'home' ? 'active' : ''} onClick={() => setView('home')}>🔍 {tr(lang,'find')}</button>
-        {currentUser && <button className={view === 'dashboard' ? 'active' : ''} onClick={() => setView('dashboard')}>📊 {tr(lang,'dashboard')}</button>}
-        <button className={view === 'bookings' ? 'active' : ''} onClick={() => requireLogin() && setView('bookings')}>🎟️ {tr(lang,'bookings')}</button>
-        <button className={view === 'wallet' ? 'active' : ''} onClick={() => requireLogin() && setView('wallet')}>👛 {inr(wallet)} · {tier.icon} {points} pts</button>
-        {currentUser && <button className={view === 'payments' ? 'active' : ''} onClick={() => setView('payments')}>💳 {tr(lang,'payments')}</button>}
-        {isOwner && <button className={view === 'owner' ? 'active' : ''} onClick={() => setView('owner')}>🏠 {tr(lang,'owner')}</button>}
-        <button className={view === 'alerts' ? 'active' : ''} onClick={() => setView('alerts')}>🔔 {tr(lang,'alerts')}{unread ? ` (${unread})` : ''}</button>
+        <button className={view === 'home' ? 'active' : ''} onClick={() => setView('home')}>{tr(lang,'find')}</button>
+        {currentUser && <button className={view === 'dashboard' ? 'active' : ''} onClick={() => setView('dashboard')}>{tr(lang,'dashboard')}</button>}
+        <button className={view === 'bookings' ? 'active' : ''} onClick={() => requireLogin() && setView('bookings')}>{tr(lang,'bookings')}</button>
+        <button className={view === 'wallet' ? 'active' : ''} onClick={() => requireLogin() && setView('wallet')}>{inr(wallet)} · {tier.icon} {points} pts</button>
+        {currentUser && <button className={view === 'payments' ? 'active' : ''} onClick={() => setView('payments')}>{tr(lang,'payments')}</button>}
+        {isOwner && <button className={view === 'owner' ? 'active' : ''} onClick={() => setView('owner')}>{tr(lang,'owner')}</button>}
+        <button className={view === 'alerts' ? 'active' : ''} onClick={() => setView('alerts')}>{tr(lang,'alerts')}{unread ? ` (${unread})` : ''}</button>
         <select value={lang} onChange={e => setLang(e.target.value as Lang)} aria-label="Language">
           {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
-        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
-        {isAdmin && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>🛠️ Admin</button>}
+        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+        {isAdmin && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Admin</button>}
         {currentUser
           ? <><span className="badge blue">{currentUser.role === 'admin' ? '🛠️' : '👤'} {currentUser.name}</span>
               {isAdmin && <button onClick={() => setView(view === 'admin' ? 'dashboard' : 'admin')}>Switch to {view === 'admin' ? 'user' : 'admin'} view</button>}
@@ -683,7 +704,7 @@ export default function App() {
                 onClick={() => setDashTab(id)}>{label}</button>)}
               <button className="dashlink" onClick={() => setView('wallet')}>👛 Wallet & top-up</button>
               <button className="dashlink" onClick={() => setView('payments')}>💳 Payments & invoices</button>
-              {isAdmin && <button className="dashlink" onClick={() => setView('admin')}>🛠️ Admin panel</button>}
+              {isAdmin && <button className="dashlink" onClick={() => setView('admin')}>Admin panel</button>}
             </nav>
             <div className="sidewallet"><small>Wallet balance</small><strong>{inr(wallet)}</strong>
               <small>{points} loyalty points · {inr(Math.floor(points / 100) * 10)} value</small>
@@ -888,7 +909,7 @@ export default function App() {
     </main>}
 
     {view === 'admin' && isAdmin && <main className="page dashpage">
-      <div className="dashhead"><div><h2>🛠️ Admin dashboard</h2>
+      <div className="dashhead"><div><h2>Admin dashboard</h2>
         <p className="muted">Locations, slots, bookings, users and payments — one section at a time.</p></div>
         <button onClick={() => setView('dashboard')}>👤 User view</button></div>
       <div className="admintabs" role="tablist" aria-label="Admin sections">{(['overview','locations','bookings','users','payments','settings'] as const).map(tab =>
@@ -1373,6 +1394,6 @@ export default function App() {
         </div>
         <p className="muted">Still stuck? {settings.supportEmail}</p>
       </div></div>}
-    <footer>ParkEasy by Uday Belavadi · Hubli–Dharwad · React + TypeScript · Login, dashboards, owner spaces, monthly passes, UPI/card/wallet payments · Demo data stored locally</footer>
+    <footer className="sitefooter"><div><strong>ParkEasy</strong><p>Smart parking for Hubli–Dharwad.</p></div><div><strong>Product</strong><p>Live availability · Monthly passes<br/>Owner spaces · Loyalty rewards</p></div><div><strong>Support</strong><p>24×7 in-app support<br/>Demo data stored locally</p></div><div><strong>Built by</strong><p>Uday Belavadi<br/>SDMCET, Batch of 2027</p></div></footer>
   </div>
 }

@@ -1,6 +1,6 @@
 # ParkEasy — Smart Parking Platform
 
-ParkEasy is a full-featured parking platform for Bengaluru: discover locations on a live city map, compare dynamic prices, reserve a specific slot, pay from a wallet, enter with a QR-style pass, earn loyalty points, and manage everything from an admin analytics dashboard.
+ParkEasy is a full-featured parking platform for Hubli–Dharwad (Hubballi & Dharwad): discover locations on a live city map, compare dynamic prices, reserve a specific slot, pay from a wallet, enter with a QR-style pass, earn loyalty points, and manage everything from an admin analytics dashboard.
 
 > Built by **Uday Belavadi**, final-year B.E. Information Science and Engineering student at SDMCET (Batch of 2027).
 
@@ -11,6 +11,7 @@ ParkEasy is a full-featured parking platform for Bengaluru: discover locations o
 |---|---|---|
 | 👤 User | `user@parkeasy.in` | `user123` |
 | 🛠️ Admin | `admin@parkeasy.in` | `admin123` |
+| 🏠 Owner | `owner@parkeasy.in` | `owner123` |
 
 One-tap demo login is available on the login screen. Sign-up creates a local account with ₹500 wallet bonus.
 
@@ -26,12 +27,21 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 
 
 ### Discovery
-- 🗺️ **Interactive city map** — visual grid map of Bengaluru with roads, zones, your location, and tappable pins showing live free-slot counts (red = full)
+- 🗺️ **Interactive twin-city map** — visual grid map of Hubli–Dharwad (Dharwad north-west, Hubballi south-east, PB Road between) with tappable pins showing live free-slot counts (red = full)
+- 📍 **16 real locations** — Hubli: KLE Tech, Vidyanagar, Gokul Road, Hubli Railway Station, CBT Hubli, Deshpande Nagar, Akshay Colony, Tarihal · Dharwad: SDMCET, Jubilee Circle, Court Circle, Dharwad Railway Station, Karnatak University, Sattur, Kelgeri, NTTF — filter/search by Hubli or Dharwad zone
+- 🧭 **Directions** — Google Maps directions link on every location card, booking modal, and owner list
+- 📅 **Date/time availability** — pick date, start hour, and duration on the home page to filter to locations with free slots then; booking modal shows exact free/occupied/blocked counts for your window
+- 🎫 **Monthly pass booking** — 30-day pass per location + vehicle type (price scales by vehicle, savings vs hourly shown), bought through the same UPI/Card/Wallet + OTP checkout, shown on the user dashboard with validity dates
+- 🚗 **Saved vehicle plates** — save up to 5 plates (KA 25 format validated) in Profile, pick from saved plates at booking, plates auto-save on booking
+- 🏠 **Owner role** — sign up / demo-login as owner, list your own parking space (name, area, address, Hubli/Dharwad zone, vehicle type, slots, ₹/hr, monthly pass) live instantly, and track earnings, 10% platform fee, payout, bookings, and passes in the owner dashboard
+- 🖼️ **Location photo placeholders** — deterministic gradient + emoji photo header per location (no external images)
+- 🌐 **Kannada / Hindi / English** — language toggle for key UI (nav, hero, search, booking, directions, monthly pass, owner)
+- ☀️🌙 **Dark / light mode** — theme toggle in the header, persisted across reloads
 - 🔍 **Search with suggestions** — autocomplete over areas, zones, and amenities as you type
 - 🎛️ **Advanced filters** — vehicle type (Bike / Car / EV Car / SUV / Van), parking type, zone, amenity (EV charging, valet, car wash, shuttle…), minimum rating, max price, availability, favourites-only
 - ↕️ **Sorting** — nearest, cheapest, top rated, most slots free, best value (rating ÷ price)
 - ❤️ **Favourites** — save locations, filter to them instantly
-- 10 locations with amenities, clearance height, monthly-pass pricing, and supported vehicle types
+- 16 locations with amenities, clearance height, monthly-pass pricing, and supported vehicle types
 
 ### Booking & pricing
 - 💸 **Dynamic pricing engine** — per-vehicle base price set by admin (Bike/Car/EV/SUV/Van each have their own ₹/hr), timing surge during admin-configured peak windows, high-occupancy surge, low-demand and night discounts, with separate availability + price per vehicle and the reason shown on every card and quote before booking
@@ -65,7 +75,7 @@ React 18 · TypeScript · Vite · Vitest · CSS (no UI framework, no map library
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 21 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority selection, admin slot edits)
+npm test        # 27 unit tests (search/filters, pricing, quotes, refunds, QR, analytics, auth, payments, slot priority selection, admin slot edits, Hubli-Dharwad locations, directions, date/time availability, monthly pass, saved plates, owner earnings, i18n)
 npm run build   # production build to dist/
 ```
 
@@ -81,4 +91,4 @@ src/
 ## Roadmap
 - Supabase backend (auth, bookings, wallet) + Express REST API
 - Real payment gateway (Razorpay UPI/cards), scannable QR entry, live map tiles
-- Monthly passes, corporate accounts, EV charger reservation
+- Corporate accounts, EV charger reservation, real owner payouts

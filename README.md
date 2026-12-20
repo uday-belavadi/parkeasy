@@ -18,7 +18,7 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 
 ### Accounts, dashboards & payments
 - 🔐 **Login / sign up** — local demo accounts with user/admin roles, session persistence, role switch for admins, per-user wallet/points/favourites
-- 📊 **User dashboard** — active/total bookings, wallet, loyalty tier, total paid, favourites, upcoming bookings, editable profile
+- 📊 **User dashboard (clean redesign)** — left sidebar (profile, section tabs, wallet card; becomes a horizontal tab bar on mobile), greeting header, 4 stat cards (active bookings / wallet / loyalty / total paid), highlighted next-booking card with entry pass + extend, wallet & favourites panels, latest notifications, and separate tabs for Bookings, Favourites, Notifications, and Profile so nothing is cluttered on one screen
 - 💳 **Payment flow** — mock checkout with **UPI, Card, or Wallet**, validation (UPI format, card Luhn/expiry/CVV), **OTP confirmation** (demo OTP shown on screen), used for bookings, wallet top-ups, and booking extensions
 - 🧾 **Invoices & receipts** — invoice per payment, print/save PDF, download, refund to wallet
 - 🧾 **Transaction history** — every payment/refund with method, status, and invoice id
@@ -45,7 +45,7 @@ One-tap demo login is available on the login screen. Sign-up creates a local acc
 - ⭐ **Reviews** — star breakdown chart, helpful votes, posting a review updates the location rating live
 
 ### Admin
-- 🗂️ **Admin tabs** — Overview analytics, Locations & slot editor, **all Bookings** (cancel any), **Users** (promote/demote role, enable/disable), **Payments** (collected total, invoices, refunds)
+- 🗂️ **Admin dashboard (clean redesign)** — proper tab bar (Overview / Locations & slots / Bookings / Users / Payments / Settings); stats and charts show only on Overview, each other section is its own panel with consistent spacing, the all-locations list lives inside Locations, and reset-demo sits in Settings instead of every tab
 - 📊 **Analytics dashboard** — occupancy by location, earnings by day, demand-by-hour chart, average rating, EV coverage, busiest location
 - ➕ **Add location** — admin creates a location (name, area, address, zone, type, icon, distance, monthly pass, map position, amenities) with **separate slots + price per vehicle type** (Bike / Car / EV Car / SUV / Van; 0 slots = not offered); it is live for users instantly and persists across reloads
 - 🚗 **Per-vehicle slot pools** — every location has separate Bike/Car/EV/SUV/Van total, booked, blocked and ₹/hr price; admin edits each pool in a table, users see separate availability + price per vehicle on every card and in booking, and a booking consumes only that vehicle type's pool

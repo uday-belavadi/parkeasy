@@ -542,7 +542,7 @@ export function monthlyPassQuote(s: Spot, vehicle: VehicleType) {
     validDays: 30, perDay: Math.round(amount / 30) }
 }
 export const passValidUntil = (startDate: string) => {
-  const d = new Date(startDate + 'T00:00:00'); d.setDate(d.getDate() + 30)
+  const d = new Date(startDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 30)
   return d.toISOString().slice(0, 10)
 }
 export const normalizePlate = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -604,10 +604,13 @@ export const t = (lang: Lang, key: string) => STRINGS[key]?.[lang] || STRINGS[ke
 
 // ---- Pre-book / recurring, EV charging, add-ons, cheapest-nearby, support ----
 export const addDays = (date: string, days: number) => {
-  const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + days)
+  const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
 }
-export const tomorrow = (from = new Date()) => addDays(from.toISOString().slice(0, 10), 1)
+export const tomorrow = (from = new Date()) => {
+  const local = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`
+  return addDays(local, 1)
+}
 /** Dates for a booking series: once = just the start date; daily = N consecutive
  * days; weekdays = next N Mon–Fri days (skips Sat/Sun, start rolls to Monday). */
 export function recurringDates(startDate: string, recurrence: Recurrence, occurrences = 7): string[] {
